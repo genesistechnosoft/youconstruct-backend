@@ -4,6 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  MediaContext,
+  MediaEntityType,
   NotificationEventType,
   ProfessionalOnboardingStatus,
 } from '../../../generated/prisma/client.js';
@@ -15,6 +17,7 @@ import {
 import { DOMAIN_ERROR_CODES } from '../../common/errors/domain-error-code';
 import { generateSlug } from '../../common/utils/slug.util';
 import { paginationMeta } from '../../common/utils/pagination.util';
+import { MediaService } from '../media/media.service';
 import { NotificationEmitterService } from '../notifications/notification-emitter.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { SecurityAuditService } from '../rbac/security-audit.service';
@@ -31,6 +34,7 @@ export class ProfessionalsService {
     private readonly platformSettings: PlatformSettingsService,
     private readonly notifications: NotificationEmitterService,
     private readonly securityAudit: SecurityAuditService,
+    private readonly mediaService: MediaService,
   ) {}
 
   // ── Professional (self) ────────────────────────────────────────────────────
@@ -39,8 +43,31 @@ export class ProfessionalsService {
     const profile = await this.ensureProfile(userId);
     return {
       message: 'Professional profile fetched successfully',
-      data: profile,
+      data: await this.withProfilePhoto(profile),
     };
+  }
+
+  async uploadProfilePhoto(
+    userId: string,
+    file: Express.Multer.File | undefined,
+  ) {
+    const profile = await this.ensureProfile(userId);
+    this.ensureCanEdit(profile.onboardingStatus);
+    return this.mediaService.uploadProfessionalProfilePhoto(
+      userId,
+      profile.id,
+      file,
+    );
+  }
+
+  async removeProfilePhoto(userId: string) {
+    const profile = await this.ensureProfile(userId);
+    this.ensureCanEdit(profile.onboardingStatus);
+    return this.mediaService.clearEntityMediaContextAndDelete(
+      MediaEntityType.PROFESSIONAL_PROFILE,
+      profile.id,
+      MediaContext.PROFILE_PHOTO,
+    );
   }
 
   async updateProfile(userId: string, dto: UpdateProfessionalProfileDto) {
@@ -165,7 +192,7 @@ export class ProfessionalsService {
     if (!profile) throw new NotFoundException('Professional profile not found');
     return {
       message: 'Professional profile fetched successfully',
-      data: profile,
+      data: await this.withProfilePhoto(profile),
     };
   }
 
@@ -300,6 +327,15 @@ export class ProfessionalsService {
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private async withProfilePhoto<T extends { id: string }>(profile: T) {
+    const photo = await this.mediaService.getEntityMediaByContext(
+      MediaEntityType.PROFESSIONAL_PROFILE,
+      profile.id,
+      MediaContext.PROFILE_PHOTO,
+    );
+    return { ...profile, profilePhoto: photo?.media ?? null };
+  }
 
   /**
    * ONBOARDING ONLY — Fetch or lazily create a DRAFT professional profile for

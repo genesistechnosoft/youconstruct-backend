@@ -9,8 +9,18 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
 import { PermissionScope } from '../../../generated/prisma/client.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { OnboardingOnly } from '../../common/decorators/onboarding-only.decorator';
@@ -67,6 +77,31 @@ export class ProfessionalOnboardingController {
     @Body() dto: UpdateProfessionalProfileDto,
   ) {
     return this.service.updateProfile(user.userId, dto);
+  }
+
+  @Post('profile-photo')
+  @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({ summary: 'Upload or replace my profile photo' })
+  uploadProfilePhoto(
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.service.uploadProfilePhoto(user.userId, file);
+  }
+
+  @Delete('profile-photo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Remove my profile photo' })
+  removeProfilePhoto(@CurrentUser() user: AuthUser) {
+    return this.service.removeProfilePhoto(user.userId);
   }
 
   @Post('submit')

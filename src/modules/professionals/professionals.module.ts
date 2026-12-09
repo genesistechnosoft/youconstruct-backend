@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { MediaModule } from '../media/media.module';
 import { PlatformSettingsModule } from '../platform-settings/platform-settings.module';
 import {
   AdminProfessionalsController,
@@ -10,7 +11,7 @@ import { ProfessionalsRepository } from './professionals.repository';
 import { ProfessionalsService } from './professionals.service';
 
 @Module({
-  imports: [PlatformSettingsModule],
+  imports: [MediaModule, PlatformSettingsModule],
   controllers: [
     ProfessionalOnboardingController,
     ProfessionalTeamController,

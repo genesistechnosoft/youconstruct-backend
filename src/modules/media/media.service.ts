@@ -493,6 +493,52 @@ export class MediaService {
   }
 
   /**
+   * Upload a professional's profile photo, replacing any existing one.
+   * Does NOT require approval: owners set it during onboarding. The caller
+   * must have already checked that the profile may be edited.
+   */
+  async uploadProfessionalProfilePhoto(
+    actorUserId: string,
+    professionalId: string,
+    file: Express.Multer.File | undefined,
+  ) {
+    const owner: MediaOwner = {
+      ownerType: MediaOwnerType.PROFESSIONAL,
+      ownerId: professionalId,
+    };
+    const previousLinks = await this.mediaRepository.findLinks(
+      MediaEntityType.PROFESSIONAL_PROFILE,
+      professionalId,
+      MediaContext.PROFILE_PHOTO,
+    );
+
+    const media = await this.uploadMedia({
+      userId: actorUserId,
+      owner,
+      file,
+      accessLevel: MediaAccessLevel.PUBLIC,
+      keyPrefix: `professionals/${professionalId}/profile`,
+      allowedFileTypes: [MediaFileType.IMAGE],
+    });
+
+    await this.setEntityMediaContext(
+      owner,
+      MediaEntityType.PROFESSIONAL_PROFILE,
+      professionalId,
+      MediaContext.PROFILE_PHOTO,
+      media.id,
+    );
+    await this.softDeleteUnlinkedMedia(
+      previousLinks.map((link) => link.mediaId),
+    );
+
+    return {
+      message: 'Profile photo uploaded successfully',
+      data: await this.withUrls(media),
+    };
+  }
+
+  /**
    * Upload a photo and link it to a professional project.
    * Requires the professional profile to be approved.
    */
