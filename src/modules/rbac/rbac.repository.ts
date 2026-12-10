@@ -795,9 +795,13 @@ export class RbacRepository {
     return { ...base, ...(params.status && { status: params.status }) };
   }
 
+  /** Case-insensitive so older mixed-case rows still match lowercase input. */
   findUserByEmail(email: string) {
     return this.prisma.user.findFirst({
-      where: { email, deletedAt: null },
+      where: {
+        email: { equals: email, mode: 'insensitive' },
+        deletedAt: null,
+      },
       select: {
         id: true,
         email: true,

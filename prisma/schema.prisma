@@ -54,6 +54,11 @@ enum AuthProvider {
   PHONE
 }
 
+enum OtpChannel {
+  PHONE
+  EMAIL
+}
+
 enum KycDocumentType {
   AADHAAR
   PAN
@@ -686,7 +691,9 @@ model RefreshToken {
 model OtpVerification {
   id            String    @id @default(uuid())
   userId        String?
+  /// Normalized phone (E.164) or lowercase email
   target        String
+  channel       OtpChannel @default(PHONE)
   otp           String
   purpose       String
   referenceType String?

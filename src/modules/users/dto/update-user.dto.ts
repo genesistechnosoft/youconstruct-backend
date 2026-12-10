@@ -1,16 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsPhoneNumber, IsString } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 
+/**
+ * Phone and email are not editable here. Use POST /auth/contact/otp/send and
+ * /auth/contact/otp/verify so the new value is verified by OTP first.
+ */
 export class UpdateUserDto {
   @ApiPropertyOptional({ example: 'John Doe' })
   @IsOptional()
   @IsString()
   name?: string;
-
-  @ApiPropertyOptional({ example: '+919876543210' })
-  @IsOptional()
-  @IsPhoneNumber('IN')
-  phone?: string;
 
   @ApiPropertyOptional({ example: 'fcm-token-string' })
   @IsOptional()

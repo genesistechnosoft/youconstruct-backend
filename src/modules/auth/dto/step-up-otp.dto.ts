@@ -4,6 +4,7 @@ import { IsIn, IsString, Matches } from 'class-validator';
 export const STEP_UP_PURPOSE_VALUES = [
   'BANK_ACCOUNT_CHANGE',
   'PAYOUT_REQUEST',
+  'CONTACT_CHANGE',
 ] as const;
 
 export type StepUpPurposeDto = (typeof STEP_UP_PURPOSE_VALUES)[number];

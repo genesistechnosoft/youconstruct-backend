@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpStatus,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -11,9 +12,18 @@ import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomInt } from 'node:crypto';
 import { v4 as uuid } from 'uuid';
-import { PlatformRole } from '../../../generated/prisma/client.js';
+import { OtpChannel, PlatformRole } from '../../../generated/prisma/client.js';
+import {
+  EMAIL_SENDER,
+  type EmailSender,
+} from '../../common/email/email-sender.interface';
 import { DOMAIN_ERROR_CODES } from '../../common/errors/domain-error-code';
-import { domainBadRequest } from '../../common/errors/domain-exception';
+import {
+  DomainException,
+  domainBadRequest,
+  domainConflict,
+  domainForbidden,
+} from '../../common/errors/domain-exception';
 import type {
   AuthenticatedUser,
   JwtPayload,
@@ -23,12 +33,18 @@ import {
   type SmsSender,
 } from '../../common/sms/sms-sender.interface';
 import { RbacService } from '../rbac/rbac.service';
+import {
+  normalizeEmail,
+  normalizePhone,
+} from '../../common/utils/contact.util';
 import { SecurityAuditService } from '../rbac/security-audit.service';
-import { AuthRepository } from './auth.repository';
+import { AuthRepository, type VerifiedContact } from './auth.repository';
+import type { AuthOtpPurpose } from './dto/send-otp.dto';
 
-const BLOCKED_REGISTER_ROLES: PlatformRole[] = [
-  PlatformRole.SUPER_ADMIN,
-  PlatformRole.ADMIN,
+/** Customers sign up through OTP AUTH; only dashboard roles use /auth/register. */
+const SELF_REGISTER_ROLES: PlatformRole[] = [
+  PlatformRole.VENDOR,
+  PlatformRole.PROFESSIONAL,
 ];
 
 const DASHBOARD_ROLES: PlatformRole[] = [
@@ -41,9 +57,30 @@ const DASHBOARD_ROLES: PlatformRole[] = [
 const OTP_MAX_FAILURES = 3;
 const OTP_LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
 const PASSWORD_RESET_PURPOSE = 'RESET_PASSWORD';
+const LINK_PURPOSE = 'LINK';
+const OTP_TTL_MS = 5 * 60 * 1000;
 const PASSWORD_RESET_EXPIRES_IN = '10m';
 const STEP_UP_EXPIRES_IN = '5m';
-type StepUpPurpose = 'BANK_ACCOUNT_CHANGE' | 'PAYOUT_REQUEST';
+type StepUpPurpose =
+  | 'BANK_ACCOUNT_CHANGE'
+  | 'PAYOUT_REQUEST'
+  | 'CONTACT_CHANGE';
+const STEP_UP_PURPOSES: readonly string[] = [
+  'BANK_ACCOUNT_CHANGE',
+  'PAYOUT_REQUEST',
+  'CONTACT_CHANGE',
+];
+/** OTPs bound to one signed-in user: lookups and invalidation filter by userId. */
+const USER_SCOPED_OTP_PURPOSES: readonly string[] = [
+  LINK_PURPOSE,
+  ...STEP_UP_PURPOSES,
+];
+
+type ContactUser = {
+  id: string;
+  platformRole: PlatformRole;
+  isActive: boolean;
+};
 
 type PasswordResetJwtPayload = {
   userId: string;
@@ -65,38 +102,26 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
     @Inject(SMS_SENDER) private readonly smsSender: SmsSender,
+    @Inject(EMAIL_SENDER) private readonly emailSender: EmailSender,
   ) {}
 
+  /** Vendor / professional email signup. Customers use OTP purpose AUTH. */
   async register(dto: {
     name: string;
-    email?: string;
-    phone?: string;
-    password?: string;
-    platformRole?: PlatformRole;
+    email: string;
+    password: string;
+    platformRole: PlatformRole;
   }) {
-    if (dto.platformRole && BLOCKED_REGISTER_ROLES.includes(dto.platformRole)) {
+    if (!SELF_REGISTER_ROLES.includes(dto.platformRole)) {
       throw new ForbiddenException('This role cannot self-register');
     }
 
-    const platformRole = dto.platformRole ?? PlatformRole.CUSTOMER;
-    const email = this.normalizeOptional(dto.email);
-    const phone = this.normalizeOptional(dto.phone);
-
-    if (phone) {
-      throw new BadRequestException(
-        'Phone registration requires OTP. Use POST /auth/otp/send with purpose REGISTER, then /auth/otp/verify',
-      );
-    }
-
+    const email = normalizeEmail(dto.email);
     if (!email) {
       throw new BadRequestException('Email is required');
     }
 
-    if (!dto.password) {
-      throw new BadRequestException('Password is required');
-    }
-
-    this.assertStrongPassword(dto.password, platformRole);
+    this.assertStrongPassword(dto.password, dto.platformRole);
 
     const existingEmail = await this.authRepository.findUserByEmail(email);
     if (existingEmail) {
@@ -109,7 +134,7 @@ export class AuthService {
       name: dto.name,
       email,
       passwordHash,
-      platformRole,
+      platformRole: dto.platformRole,
       provider: 'EMAIL',
     });
 
@@ -125,14 +150,13 @@ export class AuthService {
     return this.generateTokens(user.id, user.platformRole);
   }
 
+  /** Customer password login with phone or email (either verified identifier). */
   async login(dto: { email?: string; phone?: string; password: string }) {
-    const email = this.normalizeOptional(dto.email);
-    const phone = this.normalizeOptional(dto.phone);
-    this.assertExactlyOneContact(email, phone);
+    const contact = this.resolveContact(dto);
 
     const user = await this.authenticateWithPassword({
-      email,
-      phone,
+      email: contact.channel === OtpChannel.EMAIL ? contact.target : undefined,
+      phone: contact.channel === OtpChannel.PHONE ? contact.target : undefined,
       password: dto.password,
     });
 
@@ -144,7 +168,7 @@ export class AuthService {
         result: 'FAILURE',
         metadata: { reason: 'wrong_lane', lane: 'customer' },
       });
-      throw new ForbiddenException('Use the dashboard login for this account');
+      throw this.wrongLaneError();
     }
 
     this.securityAudit.log({
@@ -160,7 +184,7 @@ export class AuthService {
 
   async dashboardLogin(dto: { email: string; password: string }) {
     const user = await this.authenticateWithPassword({
-      email: dto.email,
+      email: normalizeEmail(dto.email),
       password: dto.password,
     });
 
@@ -188,152 +212,242 @@ export class AuthService {
     return this.generateTokens(user.id, user.platformRole);
   }
 
-  async sendOtp(dto: { phone: string; purpose: string }) {
-    await this.assertOtpNotLocked(dto.phone, dto.purpose);
+  /**
+   * AUTH: one flow for customer login and signup. Returns isNewUser so the app
+   * knows to ask for a name before verify.
+   * RESET_PASSWORD: forgot password for an existing account.
+   */
+  async sendOtp(dto: {
+    phone?: string;
+    email?: string;
+    purpose: AuthOtpPurpose;
+  }) {
+    const contact = this.resolveContact(dto);
+    this.assertChannelAvailable(contact);
+    await this.assertOtpNotLocked(contact.target, dto.purpose);
 
-    const existingUser = await this.authRepository.findUserByPhone(dto.phone);
+    const user = await this.findUserByContact(contact);
 
-    if (dto.purpose === 'REGISTER' && existingUser) {
-      return this.genericOtpResponse();
+    if (dto.purpose === 'AUTH') {
+      if (user) {
+        this.assertCustomerCanUseOtpLogin(user);
+      } else {
+        await this.assertContactNotHeldByDeletedUser(contact);
+      }
+
+      const otp = await this.issueOtp(contact, dto.purpose, user?.id);
+      return this.genericOtpResponse(otp, { isNewUser: !user });
     }
 
-    if (
-      (dto.purpose === 'LOGIN' || dto.purpose === PASSWORD_RESET_PURPOSE) &&
-      !existingUser
-    ) {
-      throw new BadRequestException('Phone number is not registered');
+    if (!user || !user.isActive) {
+      throw new BadRequestException(
+        contact.channel === OtpChannel.PHONE
+          ? 'Phone number is not registered'
+          : 'Email is not registered',
+      );
     }
+    this.assertEmailResetAllowed(contact, user.platformRole);
 
-    const otp = randomInt(100000, 1000000).toString();
-    const otpHash = await bcrypt.hash(otp, 10);
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-
-    await this.authRepository.invalidateUnverifiedOtps(dto.phone, dto.purpose);
-    await this.authRepository.createOtp({
-      target: dto.phone,
-      otp: otpHash,
-      purpose: dto.purpose,
-      expiresAt,
-      userId: existingUser?.id,
-    });
-
-    await this.smsSender.send({
-      to: dto.phone,
-      body: `Your YouConstruct OTP is ${otp}. It expires in 5 minutes.`,
-    });
-
+    const otp = await this.issueOtp(contact, dto.purpose, user.id);
     return this.genericOtpResponse(otp);
   }
 
-  async verifyOtp(dto: { phone: string; otp: string; purpose: string }) {
-    await this.assertOtpNotLocked(dto.phone, dto.purpose);
+  async verifyOtp(dto: {
+    phone?: string;
+    email?: string;
+    otp: string;
+    purpose: AuthOtpPurpose;
+    name?: string;
+  }) {
+    const contact = this.resolveContact(dto);
+    this.assertChannelAvailable(contact);
+    const record = await this.checkOtp(contact.target, dto.purpose, dto.otp);
 
-    const record = await this.authRepository.findLatestOtp(
-      dto.phone,
-      dto.purpose,
-    );
+    // Every check below runs before the OTP is marked used, so a fixable error
+    // (missing name, wrong lane) does not burn the code.
+    const user = await this.findUserByContact(contact);
 
-    if (!record) {
-      throw new BadRequestException('OTP not found');
-    }
+    if (dto.purpose === 'AUTH') {
+      if (user) {
+        this.assertCustomerCanUseOtpLogin(user);
+        await this.authRepository.markOtpVerified(record.id);
+        await this.authRepository.markContactVerified(user.id, contact.channel);
 
-    if (record.expiresAt < new Date()) {
-      throw new BadRequestException('OTP has expired');
-    }
+        this.securityAudit.log({
+          actorUserId: user.id,
+          actorRole: user.platformRole,
+          action: 'OTP_VERIFY',
+          result: 'SUCCESS',
+          metadata: { purpose: 'AUTH', channel: contact.channel },
+        });
 
-    const isMatch = await bcrypt.compare(dto.otp, record.otp);
-    if (!isMatch) {
-      await this.authRepository.incrementOtpAttempts(record.id);
-      this.securityAudit.log({
-        action: 'OTP_VERIFY',
-        result: 'FAILURE',
-        metadata: { phone: dto.phone, purpose: dto.purpose },
-      });
-      throw new BadRequestException('Invalid OTP');
-    }
-
-    await this.authRepository.markOtpVerified(record.id);
-
-    const existingUser = await this.authRepository.findUserByPhone(dto.phone);
-
-    if (dto.purpose === 'REGISTER') {
-      if (existingUser) {
-        throw new ConflictException('Phone already registered');
+        return this.generateTokens(user.id, user.platformRole, {
+          isNewUser: false,
+        });
       }
 
-      const user = await this.authRepository.createUser({
-        name: dto.phone,
-        phone: dto.phone,
-        provider: 'PHONE',
-        platformRole: PlatformRole.CUSTOMER,
-      });
-      await this.authRepository.markPhoneVerified(user.id);
-
-      this.securityAudit.log({
-        actorUserId: user.id,
-        actorRole: user.platformRole,
-        action: 'OTP_VERIFY',
-        result: 'SUCCESS',
-        metadata: { purpose: 'REGISTER' },
-      });
-
-      return this.generateTokens(user.id, user.platformRole);
-    }
-
-    if (dto.purpose === 'LOGIN') {
-      if (!existingUser || !existingUser.isActive) {
-        throw new UnauthorizedException('Invalid credentials');
-      }
-      if (existingUser.platformRole !== PlatformRole.CUSTOMER) {
-        throw new ForbiddenException(
-          'Use the dashboard login for this account',
+      const name = dto.name?.trim();
+      if (!name) {
+        throw domainBadRequest(
+          DOMAIN_ERROR_CODES.NAME_REQUIRED,
+          'Name is required to create your account',
+          [{ field: 'name', message: 'Name is required for a new account' }],
         );
       }
+      await this.assertContactNotHeldByDeletedUser(contact);
 
-      await this.authRepository.markPhoneVerified(existingUser.id);
+      const isPhone = contact.channel === OtpChannel.PHONE;
+      const created = await this.authRepository.createUser({
+        name,
+        ...(isPhone
+          ? { phone: contact.target, isPhoneVerified: true }
+          : { email: contact.target, isEmailVerified: true }),
+        provider: isPhone ? 'PHONE' : 'EMAIL',
+        platformRole: PlatformRole.CUSTOMER,
+      });
+      await this.authRepository.markOtpVerified(record.id);
 
       this.securityAudit.log({
-        actorUserId: existingUser.id,
-        actorRole: existingUser.platformRole,
-        action: 'OTP_VERIFY',
+        actorUserId: created.id,
+        actorRole: created.platformRole,
+        action: 'REGISTER',
         result: 'SUCCESS',
-        metadata: { purpose: 'LOGIN' },
+        targetType: 'USER',
+        targetId: created.id,
+        metadata: { via: 'OTP', channel: contact.channel },
       });
 
-      return this.generateTokens(existingUser.id, existingUser.platformRole);
+      return this.generateTokens(created.id, created.platformRole, {
+        isNewUser: true,
+      });
     }
 
-    if (dto.purpose === PASSWORD_RESET_PURPOSE) {
-      if (!existingUser || !existingUser.isActive) {
-        throw new UnauthorizedException('Invalid credentials');
-      }
+    // RESET_PASSWORD
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    this.assertEmailResetAllowed(contact, user.platformRole);
+    // No user update here: resetPassword rejects tokens issued before the
+    // user's updatedAt, so touching the row now would void this token.
+    await this.authRepository.markOtpVerified(record.id);
 
-      const passwordResetToken = this.jwtService.sign(
-        {
-          userId: existingUser.id,
-          purpose: PASSWORD_RESET_PURPOSE,
-        } satisfies PasswordResetJwtPayload,
-        {
-          expiresIn: PASSWORD_RESET_EXPIRES_IN,
-          secret: this.config.getOrThrow<string>('JWT_SECRET'),
-        },
+    const passwordResetToken = this.jwtService.sign(
+      {
+        userId: user.id,
+        purpose: PASSWORD_RESET_PURPOSE,
+      } satisfies PasswordResetJwtPayload,
+      {
+        expiresIn: PASSWORD_RESET_EXPIRES_IN,
+        secret: this.config.getOrThrow<string>('JWT_SECRET'),
+      },
+    );
+
+    this.securityAudit.log({
+      actorUserId: user.id,
+      actorRole: user.platformRole,
+      action: 'OTP_VERIFY',
+      result: 'SUCCESS',
+      metadata: { purpose: PASSWORD_RESET_PURPOSE, channel: contact.channel },
+    });
+
+    return {
+      message: 'OTP verified successfully',
+      data: { passwordResetToken },
+    };
+  }
+
+  /**
+   * Add or change the signed-in user's phone/email. The new value is saved
+   * only after its OTP is verified. Replacing a value that is already verified
+   * also needs a CONTACT_CHANGE step-up token (OTP to the current phone).
+   */
+  async sendContactOtp(
+    actor: AuthenticatedUser,
+    dto: { phone?: string; email?: string; stepUpToken?: string },
+  ) {
+    const contact = this.resolveContact(dto);
+    this.assertChannelAvailable(contact);
+    const user = await this.getContactChangeUser(actor);
+    this.assertContactChangeAllowed(user, contact, dto.stepUpToken);
+    await this.assertContactFree(contact, user.id);
+    await this.assertOtpNotLocked(contact.target, LINK_PURPOSE);
+
+    const otp = await this.issueOtp(contact, LINK_PURPOSE, user.id);
+    return this.genericOtpResponse(otp);
+  }
+
+  async verifyContactOtp(
+    actor: AuthenticatedUser,
+    dto: { phone?: string; email?: string; otp: string; stepUpToken?: string },
+  ) {
+    const contact = this.resolveContact(dto);
+    this.assertChannelAvailable(contact);
+    const user = await this.getContactChangeUser(actor);
+    this.assertContactChangeAllowed(user, contact, dto.stepUpToken);
+    const record = await this.checkOtp(
+      contact.target,
+      LINK_PURPOSE,
+      dto.otp,
+      user.id,
+    );
+    await this.assertContactFree(contact, user.id);
+
+    const updated = await this.authRepository.setVerifiedContact(
+      user.id,
+      contact,
+    );
+    await this.authRepository.markOtpVerified(record.id);
+
+    this.securityAudit.log({
+      actorUserId: user.id,
+      actorRole: user.platformRole,
+      action: 'CONTACT_CHANGE',
+      result: 'SUCCESS',
+      targetType: 'USER',
+      targetId: user.id,
+      metadata: {
+        channel: contact.channel,
+        replaced:
+          contact.channel === OtpChannel.PHONE
+            ? Boolean(user.phone)
+            : Boolean(user.email),
+      },
+    });
+
+    return {
+      message:
+        contact.channel === OtpChannel.PHONE
+          ? 'Phone number verified and saved'
+          : 'Email verified and saved',
+      data: updated,
+    };
+  }
+
+  /** First password for an account created through OTP. */
+  async setPassword(userId: string, dto: { newPassword: string }) {
+    const user = await this.authRepository.findUserWithPasswordById(userId);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    if (user.passwordHash) {
+      throw domainConflict(
+        DOMAIN_ERROR_CODES.PASSWORD_ALREADY_SET,
+        'A password is already set. Use change password instead.',
       );
-
-      this.securityAudit.log({
-        actorUserId: existingUser.id,
-        actorRole: existingUser.platformRole,
-        action: 'OTP_VERIFY',
-        result: 'SUCCESS',
-        metadata: { purpose: PASSWORD_RESET_PURPOSE },
-      });
-
-      return {
-        message: 'OTP verified successfully',
-        data: { passwordResetToken },
-      };
     }
 
-    throw new BadRequestException('Unsupported OTP purpose');
+    this.assertStrongPassword(dto.newPassword, user.platformRole);
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.authRepository.updatePasswordHash(user.id, passwordHash);
+
+    this.securityAudit.log({
+      actorUserId: user.id,
+      actorRole: user.platformRole,
+      action: 'PASSWORD_SET',
+      result: 'SUCCESS',
+    });
+
+    return { message: 'Password set successfully', data: null };
   }
 
   async resetPassword(dto: {
@@ -439,22 +553,11 @@ export class AuthService {
     }
 
     await this.assertOtpNotLocked(user.phone, purpose);
-    const otp = randomInt(100000, 1000000).toString();
-    const otpHash = await bcrypt.hash(otp, 10);
-    await this.authRepository.invalidateUnverifiedOtps(user.phone, purpose);
-    await this.authRepository.createOtp({
-      target: user.phone,
-      otp: otpHash,
+    const otp = await this.issueOtp(
+      { channel: OtpChannel.PHONE, target: user.phone },
       purpose,
-      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
-      userId: user.id,
-    });
-
-    await this.smsSender.send({
-      to: user.phone,
-      body: `Your YouConstruct verification OTP is ${otp}. It expires in 5 minutes.`,
-    });
-
+      user.id,
+    );
     return this.genericOtpResponse(otp);
   }
 
@@ -473,21 +576,12 @@ export class AuthService {
       );
     }
 
-    await this.assertOtpNotLocked(user.phone, dto.purpose);
-    const record = await this.authRepository.findLatestOtp(
+    const record = await this.checkOtp(
       user.phone,
       dto.purpose,
+      dto.otp,
+      user.id,
     );
-    if (!record || record.expiresAt < new Date()) {
-      throw new BadRequestException('OTP not found or expired');
-    }
-
-    const isMatch = await bcrypt.compare(dto.otp, record.otp);
-    if (!isMatch) {
-      await this.authRepository.incrementOtpAttempts(record.id);
-      throw new BadRequestException('Invalid OTP');
-    }
-
     await this.authRepository.markOtpVerified(record.id);
     const stepUpToken = this.signStepUpToken(user.id, dto.purpose);
 
@@ -529,6 +623,8 @@ export class AuthService {
       );
     }
 
+    // TODO: Google sign-in (later): log into the existing account when the
+    // email matches, since Google emails are verified.
     const existingByEmail = await this.authRepository.findUserByEmail(
       dto.email,
     );
@@ -637,25 +733,260 @@ export class AuthService {
     };
   }
 
-  private assertExactlyOneContact(
-    email: string | undefined,
-    phone: string | undefined,
-  ) {
-    const hasEmail = Boolean(email);
-    const hasPhone = Boolean(phone);
-    if (hasEmail === hasPhone) {
+  /** Exactly one of phone or email, normalized. */
+  private resolveContact(dto: {
+    phone?: string;
+    email?: string;
+  }): VerifiedContact {
+    const rawPhone = dto.phone?.trim();
+    const rawEmail = dto.email?.trim();
+    if (Boolean(rawPhone) === Boolean(rawEmail)) {
       throw new BadRequestException('Provide exactly one of email or phone');
+    }
+
+    if (rawPhone) {
+      const phone = normalizePhone(rawPhone);
+      if (!phone) {
+        throw new BadRequestException('Invalid phone number');
+      }
+      return { channel: OtpChannel.PHONE, target: phone };
+    }
+
+    return { channel: OtpChannel.EMAIL, target: normalizeEmail(rawEmail)! };
+  }
+
+  private findUserByContact(contact: VerifiedContact) {
+    return contact.channel === OtpChannel.PHONE
+      ? this.authRepository.findUserByPhone(contact.target)
+      : this.authRepository.findUserByEmail(contact.target);
+  }
+
+  /**
+   * Email OTP has no real delivery yet (StubEmailSender). Outside production
+   * the code comes back in the response; in production the channel is off.
+   */
+  private assertChannelAvailable(contact: VerifiedContact) {
+    if (
+      contact.channel === OtpChannel.EMAIL &&
+      !this.emailSender.isAvailable()
+    ) {
+      throw new DomainException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        DOMAIN_ERROR_CODES.EMAIL_OTP_UNAVAILABLE,
+        'Email OTP is not available yet. Use your phone number.',
+      );
     }
   }
 
-  private normalizeOptional(value?: string) {
-    const trimmed = value?.trim();
-    return trimmed ? trimmed : undefined;
+  private wrongLaneError() {
+    return domainForbidden(
+      DOMAIN_ERROR_CODES.WRONG_LOGIN_LANE,
+      'Use the dashboard login for this account',
+    );
   }
 
-  private async assertOtpNotLocked(phone: string, purpose: string) {
+  private assertCustomerCanUseOtpLogin(user: ContactUser) {
+    if (!user.isActive) {
+      throw new ForbiddenException('This account is deactivated');
+    }
+    if (user.platformRole !== PlatformRole.CUSTOMER) {
+      throw this.wrongLaneError();
+    }
+  }
+
+  /**
+   * TODO: allow email reset for dashboard accounts once real email delivery
+   * exists. Until then an undelivered email must not reset an admin password.
+   */
+  private assertEmailResetAllowed(
+    contact: VerifiedContact,
+    platformRole: PlatformRole,
+  ) {
+    if (
+      contact.channel === OtpChannel.EMAIL &&
+      platformRole !== PlatformRole.CUSTOMER
+    ) {
+      throw new BadRequestException(
+        'Email password reset is only available for customer accounts for now. Use your phone number.',
+      );
+    }
+  }
+
+  private contactTakenMessage(contact: VerifiedContact) {
+    return contact.channel === OtpChannel.PHONE
+      ? 'This phone number is linked to another account'
+      : 'This email is linked to another account';
+  }
+
+  /** Soft-deleted users keep their phone/email (unique constraint). */
+  private async assertContactNotHeldByDeletedUser(contact: VerifiedContact) {
+    if (await this.authRepository.isContactHeldByDeletedUser(contact)) {
+      throw domainConflict(
+        DOMAIN_ERROR_CODES.CONTACT_ALREADY_LINKED,
+        contact.channel === OtpChannel.PHONE
+          ? 'This phone number belongs to a deleted account. Contact support.'
+          : 'This email belongs to a deleted account. Contact support.',
+      );
+    }
+  }
+
+  private async assertContactFree(contact: VerifiedContact, userId: string) {
+    const owner = await this.findUserByContact(contact);
+    if (owner && owner.id !== userId) {
+      throw domainConflict(
+        DOMAIN_ERROR_CODES.CONTACT_ALREADY_LINKED,
+        this.contactTakenMessage(contact),
+      );
+    }
+    if (!owner) {
+      await this.assertContactNotHeldByDeletedUser(contact);
+    }
+  }
+
+  private async getContactChangeUser(actor: AuthenticatedUser) {
+    if (actor.isImpersonation) {
+      throw new ForbiddenException(
+        'Contact details cannot be changed while impersonating',
+      );
+    }
+    const user = await this.authRepository.findUserById(actor.userId);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    return user;
+  }
+
+  /**
+   * Same value already verified: nothing to do. Replacing a verified value
+   * needs a CONTACT_CHANGE step-up token, so a stolen session cannot swap the
+   * phone that bank-account and payout step-up OTPs go to.
+   */
+  private assertContactChangeAllowed(
+    user: {
+      id: string;
+      phone: string | null;
+      email: string | null;
+      isPhoneVerified: boolean;
+      isEmailVerified: boolean;
+    },
+    contact: VerifiedContact,
+    stepUpToken?: string,
+  ) {
+    const isPhone = contact.channel === OtpChannel.PHONE;
+    const current = isPhone ? user.phone : normalizeEmail(user.email);
+    const isCurrentVerified = isPhone
+      ? user.isPhoneVerified
+      : user.isEmailVerified;
+
+    if (!current || !isCurrentVerified) {
+      return;
+    }
+
+    if (current === contact.target) {
+      throw new BadRequestException(
+        isPhone
+          ? 'This phone number is already verified on your account'
+          : 'This email is already verified on your account',
+      );
+    }
+
+    if (!stepUpToken) {
+      throw domainBadRequest(
+        DOMAIN_ERROR_CODES.STEP_UP_REQUIRED,
+        'Changing a verified phone or email needs a stepUpToken. Get one with POST /auth/step-up/send and /auth/step-up/verify (purpose CONTACT_CHANGE).',
+      );
+    }
+    this.verifyStepUpToken(user.id, 'CONTACT_CHANGE', stepUpToken);
+  }
+
+  private async issueOtp(
+    contact: VerifiedContact,
+    purpose: string,
+    userId?: string,
+  ) {
+    const scopedUserId = USER_SCOPED_OTP_PURPOSES.includes(purpose)
+      ? userId
+      : undefined;
+    const otp = randomInt(100000, 1000000).toString();
+    const otpHash = await bcrypt.hash(otp, 10);
+
+    await this.authRepository.invalidateUnverifiedOtps(
+      contact.target,
+      purpose,
+      scopedUserId,
+    );
+    await this.authRepository.createOtp({
+      target: contact.target,
+      channel: contact.channel,
+      otp: otpHash,
+      purpose,
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
+      userId,
+    });
+
+    const label = STEP_UP_PURPOSES.includes(purpose)
+      ? 'verification OTP'
+      : 'OTP';
+    const text = `Your YouConstruct ${label} is ${otp}. It expires in 5 minutes.`;
+
+    if (contact.channel === OtpChannel.PHONE) {
+      await this.smsSender.send({ to: contact.target, body: text });
+    } else {
+      // TODO: real delivery via Twilio email (see StubEmailSender).
+      await this.emailSender.send({
+        to: contact.target,
+        subject: 'Your YouConstruct OTP',
+        text,
+      });
+    }
+
+    return otp;
+  }
+
+  /** Lockout, lookup, expiry and hash check. Does not mark the OTP used. */
+  private async checkOtp(
+    target: string,
+    purpose: string,
+    otp: string,
+    userId?: string,
+  ) {
+    await this.assertOtpNotLocked(target, purpose);
+
+    const scopedUserId = USER_SCOPED_OTP_PURPOSES.includes(purpose)
+      ? userId
+      : undefined;
+    const record = await this.authRepository.findLatestOtp(
+      target,
+      purpose,
+      scopedUserId,
+    );
+
+    if (!record) {
+      throw new BadRequestException('OTP not found');
+    }
+
+    if (record.expiresAt < new Date()) {
+      throw new BadRequestException('OTP has expired');
+    }
+
+    const isMatch = await bcrypt.compare(otp, record.otp);
+    if (!isMatch) {
+      await this.authRepository.incrementOtpAttempts(record.id);
+      this.securityAudit.log({
+        actorUserId: scopedUserId,
+        action: 'OTP_VERIFY',
+        result: 'FAILURE',
+        metadata: { target, purpose },
+      });
+      throw new BadRequestException('Invalid OTP');
+    }
+
+    return record;
+  }
+
+  private async assertOtpNotLocked(target: string, purpose: string) {
     const failures = await this.authRepository.countRecentOtpFailures(
-      phone,
+      target,
       purpose,
       OTP_LOCKOUT_WINDOW_MS,
     );
@@ -663,13 +994,13 @@ export class AuthService {
       this.securityAudit.log({
         action: 'OTP_LOCKOUT',
         result: 'FAILURE',
-        metadata: { phone, purpose, failures },
+        metadata: { target, purpose, failures },
       });
       throw new BadRequestException('Too many OTP attempts. Try again later.');
     }
   }
 
-  private genericOtpResponse(otp?: string) {
+  private genericOtpResponse(otp?: string, extra?: Record<string, unknown>) {
     const exposeOtp = this.config.get<string>('AUTH_EXPOSE_OTP_IN_RESPONSE');
     const nodeEnv = this.config.get<string>('NODE_ENV') ?? 'development';
     const flag = (exposeOtp ?? 'true').toLowerCase();
@@ -679,9 +1010,14 @@ export class AuthService {
       flag !== '0' &&
       flag !== 'no';
 
+    const data = {
+      ...extra,
+      ...(shouldExpose && otp ? { otp } : {}),
+    };
+
     return {
       message: 'OTP sent successfully',
-      data: shouldExpose && otp ? { otp } : null,
+      data: Object.keys(data).length > 0 ? data : null,
     };
   }
 
@@ -759,7 +1095,11 @@ export class AuthService {
     }
   }
 
-  private async generateTokens(userId: string, platformRole: PlatformRole) {
+  private async generateTokens(
+    userId: string,
+    platformRole: PlatformRole,
+    extra?: { isNewUser: boolean },
+  ) {
     const session = await this.rbacService.buildAuthSession(userId);
     const accessToken = this.signAccessToken(userId, platformRole);
     const refreshToken = uuid();
@@ -776,6 +1116,7 @@ export class AuthService {
         accessToken,
         refreshToken,
         session,
+        ...extra,
       },
     };
   }

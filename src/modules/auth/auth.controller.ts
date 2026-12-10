@@ -6,17 +6,21 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { PlatformRole } from '../../../generated/prisma/client.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/types/auth-user.type';
 import { AuthService } from './auth.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { SendContactOtpDto, VerifyContactOtpDto } from './dto/contact-otp.dto';
 import { DashboardLoginDto } from './dto/dashboard-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SendOtpDto } from './dto/send-otp.dto';
+import { SetPasswordDto } from './dto/set-password.dto';
 import { SendStepUpOtpDto, VerifyStepUpOtpDto } from './dto/step-up-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 
@@ -31,7 +35,7 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Register with email + password. Phone signup: OTP purpose REGISTER (send → verify).',
+      'Vendor / professional signup with email + password. Customers sign up with OTP purpose AUTH.',
   })
   @ApiResponse({ status: 200, description: 'User registered successfully' })
   @ApiResponse({ status: 400, description: 'Bad request' })
@@ -45,7 +49,7 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Customer app login (CUSTOMER only). Exactly one of email or phone + password.',
+      'Customer password login (CUSTOMER only). Exactly one of email or phone + password.',
   })
   @ApiResponse({ status: 200, description: 'Login successful' })
   @ApiResponse({ status: 400, description: 'Bad request' })
@@ -73,7 +77,7 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Send phone OTP. Purposes: REGISTER (new phone), LOGIN / RESET_PASSWORD (existing user).',
+      'Send OTP to a phone or email. AUTH: customer login or signup (returns isNewUser). RESET_PASSWORD: existing account.',
   })
   @ApiResponse({ status: 200, description: 'OTP sent successfully' })
   @ApiResponse({ status: 400, description: 'Bad request' })
@@ -87,7 +91,7 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Verify OTP. REGISTER/LOGIN return session tokens; RESET_PASSWORD returns passwordResetToken only.',
+      'Verify OTP. AUTH returns session tokens (name required for a new user); RESET_PASSWORD returns passwordResetToken.',
   })
   @ApiResponse({ status: 200, description: 'OTP verified successfully' })
   @ApiResponse({ status: 400, description: 'Bad request' })
@@ -119,6 +123,51 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
   ) {
     return this.authService.changePassword(user.userId, dto);
+  }
+
+  @Post('password/set')
+  @Roles(PlatformRole.CUSTOMER)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Set the first password on an account created through OTP (customer only)',
+  })
+  setPassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SetPasswordDto,
+  ) {
+    return this.authService.setPassword(user.userId, dto);
+  }
+
+  @Post('contact/otp/send')
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Send OTP to a new phone or email to add it to (or replace it on) the signed-in account',
+  })
+  sendContactOtp(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SendContactOtpDto,
+  ) {
+    return this.authService.sendContactOtp(user, dto);
+  }
+
+  @Post('contact/otp/verify')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Verify the contact OTP and save the phone or email as verified',
+  })
+  verifyContactOtp(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: VerifyContactOtpDto,
+  ) {
+    return this.authService.verifyContactOtp(user, dto);
   }
 
   @Post('step-up/send')

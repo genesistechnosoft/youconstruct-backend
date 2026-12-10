@@ -44,6 +44,7 @@ import { ProfessionalCategoriesModule } from './modules/professional-categories/
 import { ProfessionalsModule } from './modules/professionals/professionals.module';
 import { ProfessionalProjectsModule } from './modules/professional-projects/professional-projects.module';
 import { ProfessionalDiscoveryModule } from './modules/professional-discovery/professional-discovery.module';
+import { EmailModule } from './common/email/email.module';
 import { SmsModule } from './common/sms/sms.module';
 import { CommerceOtpModule } from './common/otp/commerce-otp.module';
 
@@ -66,6 +67,7 @@ import { CommerceOtpModule } from './common/otp/commerce-otp.module';
     PassportModule,
     PrismaModule,
     SmsModule,
+    EmailModule,
     CommerceOtpModule,
     RbacModule,
     StorageModule,

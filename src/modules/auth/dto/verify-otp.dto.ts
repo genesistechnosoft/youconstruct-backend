@@ -1,30 +1,33 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsIn,
   IsNotEmpty,
-  IsPhoneNumber,
+  IsOptional,
   IsString,
-  Length,
+  Matches,
+  MaxLength,
 } from 'class-validator';
+import { ContactDto } from './contact.dto';
+import { AUTH_OTP_PURPOSES, type AuthOtpPurpose } from './send-otp.dto';
 
-export class VerifyOtpDto {
-  @ApiProperty({ example: '+919876543210' })
-  @IsPhoneNumber('IN')
-  @IsNotEmpty()
-  phone!: string;
-
-  @ApiProperty({ example: '123456', minLength: 6, maxLength: 6 })
+export class VerifyOtpDto extends ContactDto {
+  @ApiProperty({ example: '123456', description: '6-digit OTP' })
   @IsString()
-  @IsNotEmpty()
-  @Length(6, 6)
+  @Matches(/^\d{6}$/, { message: 'otp must be 6 digits' })
   otp!: string;
 
-  @ApiProperty({
-    example: 'LOGIN',
-    enum: ['LOGIN', 'REGISTER', 'RESET_PASSWORD'],
+  @ApiProperty({ example: 'AUTH', enum: AUTH_OTP_PURPOSES })
+  @IsIn(AUTH_OTP_PURPOSES)
+  purpose!: AuthOtpPurpose;
+
+  @ApiPropertyOptional({
+    example: 'John Doe',
+    description:
+      'Required when purpose is AUTH and the account does not exist yet (send returned isNewUser: true). Ignored otherwise.',
   })
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  @IsIn(['LOGIN', 'REGISTER', 'RESET_PASSWORD'])
-  purpose!: string;
+  @MaxLength(100)
+  name?: string;
 }

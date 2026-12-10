@@ -1,23 +1,9 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEmail,
-  IsNotEmpty,
-  IsPhoneNumber,
-  IsString,
-  ValidateIf,
-} from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty, IsString } from 'class-validator';
+import { ContactDto } from './contact.dto';
 
-export class LoginDto {
-  @ApiPropertyOptional({ example: 'john@example.com' })
-  @ValidateIf((o: LoginDto) => o.email !== undefined && o.email !== null)
-  @IsEmail()
-  email?: string;
-
-  @ApiPropertyOptional({ example: '+919876543210' })
-  @ValidateIf((o: LoginDto) => o.phone !== undefined && o.phone !== null)
-  @IsPhoneNumber('IN')
-  phone?: string;
-
+/** Customer password login: exactly one of phone or email, plus password. */
+export class LoginDto extends ContactDto {
   @ApiProperty({ example: 'password123' })
   @IsString()
   @IsNotEmpty()

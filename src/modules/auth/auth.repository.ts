@@ -3,16 +3,30 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PlatformRole, Prisma } from '../../../generated/prisma/client.js';
+import {
+  OtpChannel,
+  PlatformRole,
+  Prisma,
+} from '../../../generated/prisma/client.js';
+import { DOMAIN_ERROR_CODES } from '../../common/errors/domain-error-code';
+import { domainConflict } from '../../common/errors/domain-exception';
 import { PrismaService } from '../../prisma/prisma.service';
+
+export type VerifiedContact =
+  | { channel: typeof OtpChannel.PHONE; target: string }
+  | { channel: typeof OtpChannel.EMAIL; target: string };
 
 @Injectable()
 export class AuthRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Case-insensitive so older mixed-case rows still match lowercase input. */
   findUserByEmail(email: string) {
     return this.prisma.user.findFirst({
-      where: { email, deletedAt: null },
+      where: {
+        email: { equals: email, mode: 'insensitive' },
+        deletedAt: null,
+      },
       select: {
         id: true,
         name: true,
@@ -22,6 +36,7 @@ export class AuthRepository {
         passwordHash: true,
         isActive: true,
         isEmailVerified: true,
+        isPhoneVerified: true,
         provider: true,
       },
     });
@@ -38,10 +53,27 @@ export class AuthRepository {
         platformRole: true,
         passwordHash: true,
         isActive: true,
+        isEmailVerified: true,
         isPhoneVerified: true,
         provider: true,
       },
     });
+  }
+
+  /**
+   * Whether a soft-deleted user still holds this phone/email. The unique
+   * constraint covers deleted rows, so the value cannot be reused.
+   */
+  async isContactHeldByDeletedUser(contact: VerifiedContact) {
+    const where: Prisma.UserWhereInput =
+      contact.channel === OtpChannel.PHONE
+        ? { phone: contact.target }
+        : { email: { equals: contact.target, mode: 'insensitive' } };
+    const row = await this.prisma.user.findFirst({
+      where: { ...where, deletedAt: { not: null } },
+      select: { id: true },
+    });
+    return Boolean(row);
   }
 
   findUserByGoogleId(googleId: string) {
@@ -103,6 +135,8 @@ export class AuthRepository {
     provider?: string;
     googleId?: string;
     avatarUrl?: string;
+    isEmailVerified?: boolean;
+    isPhoneVerified?: boolean;
   }) {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -193,12 +227,48 @@ export class AuthRepository {
     ]);
   }
 
-  markPhoneVerified(userId: string) {
+  markContactVerified(userId: string, channel: OtpChannel) {
     return this.prisma.user.update({
       where: { id: userId },
-      data: { isPhoneVerified: true },
+      data:
+        channel === OtpChannel.PHONE
+          ? { isPhoneVerified: true }
+          : { isEmailVerified: true },
       select: { id: true },
     });
+  }
+
+  /** Sets (or replaces) the user's phone/email and marks it verified. */
+  async setVerifiedContact(userId: string, contact: VerifiedContact) {
+    try {
+      return await this.prisma.user.update({
+        where: { id: userId },
+        data:
+          contact.channel === OtpChannel.PHONE
+            ? { phone: contact.target, isPhoneVerified: true }
+            : { email: contact.target, isEmailVerified: true },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          isEmailVerified: true,
+          isPhoneVerified: true,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw domainConflict(
+          DOMAIN_ERROR_CODES.CONTACT_ALREADY_LINKED,
+          contact.channel === OtpChannel.PHONE
+            ? 'This phone number is linked to another account'
+            : 'This email is linked to another account',
+        );
+      }
+      this.handlePrismaError(error);
+    }
   }
 
   updatePasswordHash(userId: string, passwordHash: string) {
@@ -211,6 +281,7 @@ export class AuthRepository {
 
   createOtp(data: {
     target: string;
+    channel: OtpChannel;
     otp: string;
     purpose: string;
     expiresAt: Date;
@@ -222,12 +293,19 @@ export class AuthRepository {
     });
   }
 
-  findLatestOtp(target: string, purpose: string) {
+  /** Pass userId to only match OTPs issued to that user (LINK, step-up). */
+  findLatestOtp(target: string, purpose: string, userId?: string) {
     return this.prisma.otpVerification.findFirst({
-      where: { target, purpose, verifiedAt: null },
+      where: {
+        target,
+        purpose,
+        verifiedAt: null,
+        ...(userId ? { userId } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
+        userId: true,
         otp: true,
         expiresAt: true,
         attempts: true,
@@ -257,9 +335,15 @@ export class AuthRepository {
     return rows.reduce((sum, row) => sum + row.attempts, 0);
   }
 
-  invalidateUnverifiedOtps(target: string, purpose: string) {
+  /** Pass userId to only expire that user's pending OTPs for the target. */
+  invalidateUnverifiedOtps(target: string, purpose: string, userId?: string) {
     return this.prisma.otpVerification.updateMany({
-      where: { target, purpose, verifiedAt: null },
+      where: {
+        target,
+        purpose,
+        verifiedAt: null,
+        ...(userId ? { userId } : {}),
+      },
       data: { expiresAt: new Date(0) },
     });
   }

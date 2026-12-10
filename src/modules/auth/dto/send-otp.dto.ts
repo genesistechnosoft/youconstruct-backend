@@ -1,18 +1,17 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsNotEmpty, IsPhoneNumber, IsString } from 'class-validator';
+import { IsIn } from 'class-validator';
+import { ContactDto } from './contact.dto';
 
-export class SendOtpDto {
-  @ApiProperty({ example: '+919876543210' })
-  @IsPhoneNumber('IN')
-  @IsNotEmpty()
-  phone: string;
+export const AUTH_OTP_PURPOSES = ['AUTH', 'RESET_PASSWORD'] as const;
+export type AuthOtpPurpose = (typeof AUTH_OTP_PURPOSES)[number];
 
+export class SendOtpDto extends ContactDto {
   @ApiProperty({
-    example: 'LOGIN',
-    enum: ['LOGIN', 'REGISTER', 'RESET_PASSWORD'],
+    example: 'AUTH',
+    enum: AUTH_OTP_PURPOSES,
+    description:
+      'AUTH: customer login or signup (one flow). RESET_PASSWORD: forgot password for an existing account.',
   })
-  @IsString()
-  @IsNotEmpty()
-  @IsIn(['LOGIN', 'REGISTER', 'RESET_PASSWORD'])
-  purpose: string;
+  @IsIn(AUTH_OTP_PURPOSES)
+  purpose!: AuthOtpPurpose;
 }
