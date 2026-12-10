@@ -10,6 +10,7 @@ export const BRAND_SELECT = {
   id: true,
   name: true,
   slug: true,
+  description: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,

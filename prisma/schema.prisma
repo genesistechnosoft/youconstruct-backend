@@ -1189,12 +1189,13 @@ model Category {
 
 model Brand {
   id        String    @id @default(uuid())
-  name      String
-  slug      String    @unique
-  isActive  Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
+  name        String
+  slug        String    @unique
+  description String?   @db.VarChar(1000)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
 
   products Product[]
 

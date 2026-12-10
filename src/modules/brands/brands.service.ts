@@ -103,6 +103,7 @@ export class BrandsService {
     const brand = await this.brandsRepository.create({
       name: dto.name,
       slug,
+      description: dto.description?.trim() || null,
       isActive: dto.isActive ?? true,
     });
 
@@ -128,6 +129,9 @@ export class BrandsService {
     const brand = await this.brandsRepository.update(id, {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.slug !== undefined && { slug: dto.slug }),
+      ...(dto.description !== undefined && {
+        description: dto.description?.trim() || null,
+      }),
     });
 
     return {
