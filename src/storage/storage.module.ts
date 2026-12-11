@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { DevUploadsController } from './dev-uploads.controller';
 import { LocalStorageDriver } from './drivers/local-storage.driver';
 import { R2StorageDriver } from './drivers/r2-storage.driver';
 import { StorageDriverClient } from './drivers/storage-driver.interface';
@@ -8,6 +9,7 @@ import { StorageService } from './storage.service';
 
 @Global()
 @Module({
+  controllers: [DevUploadsController],
   providers: [
     StorageService,
     {
