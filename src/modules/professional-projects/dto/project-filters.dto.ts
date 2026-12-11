@@ -22,10 +22,13 @@ export class ProjectFiltersDto {
     description: 'Filter by active flag. Omit to return both.',
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => {
-    if (value === 'true' || value === true) return true;
-    if (value === 'false' || value === false) return false;
-    return value as boolean | undefined;
+  // Read the raw query value from `obj`: with enableImplicitConversion the
+  // `value` arrives already coerced via Boolean("false") === true.
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => {
+    const raw = obj.isActive;
+    if (raw === 'true' || raw === true) return true;
+    if (raw === 'false' || raw === false) return false;
+    return raw as boolean | undefined;
   })
   @IsBoolean()
   isActive?: boolean;
