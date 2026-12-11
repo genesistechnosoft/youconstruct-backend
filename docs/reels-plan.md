@@ -316,8 +316,13 @@ Write routes also require an approved profile (`requireApprovedProfile` / `getAp
 
 One BullMQ queue `REELS_MAINTENANCE_QUEUE` with job schedulers (`upsertJobScheduler`). They only touch the DB and R2, so running inside the API process is fine.
 
-- **Purge (daily)**: reels past `purgeAfter`, not on legal hold, not purged → delete R2 objects (both buckets, ignore missing), soft-delete Media + links, set `purgedAt`, log `PURGED`. Batches of ~100.
-- **Stuck uploads (hourly)**: `UPLOADING` with `uploadExpiresAt` older than 24h → `FAILED`, delete any uploaded objects.
+Built in `reels-maintenance.service.ts` + `src/queue/processors/reels-maintenance.processor.ts`. Schedules are registered at boot with `upsertJobScheduler` (same ids on every instance, so no duplicates), timezone Asia/Kolkata. Each run handles at most 10 batches of 100 and leaves the rest for the next run.
+
+- **`purge-expired-reels` (daily 03:00)**: REJECTED / REMOVED_BY_ADMIN / DELETED_BY_OWNER reels past `purgeAfter`, not on legal hold, not purged. The row is claimed first (`purgedAt` set with a conditional update that re-checks the legal hold), then files are deleted from both buckets, then Media + links are soft-deleted and a system `PURGED` event is written. If deleting files fails the claim is released so the next run retries. Rows and history are never deleted.
+- **`cleanup-abandoned-uploads` (hourly :15)**: `UPLOADING` reels whose upload URLs expired more than 24h ago → files deleted, `FAILED` with failureReason "Upload was not completed in time" (system `FAILED` event, code `UPLOAD_ABANDONED`).
+- **`repair-leaked-public-files` (hourly :45)**: non-published reels changed in the last 7 days that still have media in the PUBLIC bucket (a take-down that failed half way) → files moved back to private, CDN purged, `media.bucket` fixed.
+
+Releasing a legal hold after `purgeAfter` has passed means the next daily run purges the files.
 
 ## 11. Module layout
 

@@ -243,6 +243,13 @@ export type CreateReelInput = {
 
 const SHORT_CODE_ATTEMPTS = 3;
 
+/** Closed states whose files are kept for the retention period. */
+const RETAINED_STATUSES: ReelStatus[] = [
+  ReelStatus.REJECTED,
+  ReelStatus.REMOVED_BY_ADMIN,
+  ReelStatus.DELETED_BY_OWNER,
+];
+
 @Injectable()
 export class ReelsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -1035,6 +1042,120 @@ export class ReelsRepository {
     });
   }
 
+  // ── Maintenance (background jobs) ─────────────────────────────────────────
+
+  /** Closed reels whose retention ended, oldest first. Legal holds are skipped. */
+  findPurgeCandidates(now: Date, limit: number) {
+    return this.prisma.reel.findMany({
+      where: {
+        status: { in: RETAINED_STATUSES },
+        purgeAfter: { lte: now },
+        purgedAt: null,
+        isOnLegalHold: false,
+      },
+      orderBy: { purgeAfter: 'asc' },
+      take: limit,
+      select: { id: true, status: true },
+    });
+  }
+
+  /**
+   * Marks a reel as purged before its files are deleted, so a legal hold set
+   * in the meantime wins. Returns false if it is no longer eligible.
+   */
+  async claimPurge(reelId: string, now: Date) {
+    const { count } = await this.prisma.reel.updateMany({
+      where: {
+        id: reelId,
+        status: { in: RETAINED_STATUSES },
+        purgeAfter: { lte: now },
+        purgedAt: null,
+        isOnLegalHold: false,
+      },
+      data: { purgedAt: now },
+    });
+    return count === 1;
+  }
+
+  /** Undo a claim when deleting the files failed, so the next run retries. */
+  releasePurgeClaim(reelId: string) {
+    return this.prisma.reel.updateMany({
+      where: { id: reelId },
+      data: { purgedAt: null },
+    });
+  }
+
+  completePurge(input: {
+    reelId: string;
+    status: ReelStatus;
+    mediaIds: string[];
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.retireMedia(
+        tx,
+        input.reelId,
+        input.mediaIds,
+        new Date(),
+        false,
+      );
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: ReelModerationAction.PURGED,
+          fromStatus: input.status,
+          toStatus: input.status,
+          actorUserId: null,
+        },
+      });
+    });
+  }
+
+  /** Uploads that were started but never completed. */
+  findAbandonedUploads(expiredBefore: Date, limit: number) {
+    return this.prisma.reel.findMany({
+      where: {
+        status: ReelStatus.UPLOADING,
+        deletedAt: null,
+        uploadExpiresAt: { lt: expiredBefore },
+      },
+      orderBy: { uploadExpiresAt: 'asc' },
+      take: limit,
+      select: { id: true },
+    });
+  }
+
+  /**
+   * Non-published reels that still have files in the public bucket (a take-down
+   * that failed half way). Looks at recently changed, not-yet-purged reels only.
+   */
+  async findReelsWithLeakedPublicFiles(changedSince: Date, limit: number) {
+    const candidates = await this.prisma.reel.findMany({
+      where: {
+        status: { in: [ReelStatus.PENDING_REVIEW, ...RETAINED_STATUSES] },
+        purgedAt: null,
+        updatedAt: { gte: changedSince },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 500,
+      select: { id: true },
+    });
+    if (candidates.length === 0) {
+      return [];
+    }
+    const links = await this.prisma.mediaLink.findMany({
+      where: {
+        entityType: MediaEntityType.REEL,
+        entityId: { in: candidates.map((reel) => reel.id) },
+        deletedAt: null,
+        media: { bucket: MediaBucket.PUBLIC, deletedAt: null },
+      },
+      distinct: ['entityId'],
+      take: limit,
+      select: { entityId: true },
+    });
+    return links.map((link) => link.entityId);
+  }
+
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   private async retireMedia(
@@ -1042,10 +1163,14 @@ export class ReelsRepository {
     reelId: string,
     mediaIds: string[],
     now: Date,
+    isFailure = true,
   ) {
     await tx.media.updateMany({
       where: { id: { in: mediaIds } },
-      data: { deletedAt: now, processingStatus: MediaProcessingStatus.FAILED },
+      data: {
+        deletedAt: now,
+        ...(isFailure && { processingStatus: MediaProcessingStatus.FAILED }),
+      },
     });
     await tx.mediaLink.updateMany({
       where: {
