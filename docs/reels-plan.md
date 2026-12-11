@@ -226,7 +226,7 @@ Every transition writes a `reel_moderation_events` row in the same `$transaction
 3. **App PUTs both files** directly to R2 with the exact `Content-Type` and `Content-Length`.
 4. **`POST /vendor/reels/:id/complete`**:
    - `headObject` both files (exist, sizes match).
-   - Range-read the first ~1 MB of the video and parse it with a pure-JS MP4 parser (e.g. `mp4box`; no ffmpeg/ffprobe binary on the server). Require: MP4 container, `moov` near the start, H.264 video, AAC or no audio, duration within `min..maxDurationSeconds`, longest side ≤ 1920, average bitrate ≤ ~4 Mbps.
+   - Range-read the first ~1 MB of the video and parse it with the built-in MP4 box parser (`reel-video-header.parser.ts`, no dependency and no ffmpeg/ffprobe binary on the server; usually 3 small range reads). Require: MP4 container, `moov` near the start, H.264 video, AAC or no audio, duration within `min..maxDurationSeconds`, longest side ≤ 1920, average bitrate ≤ ~4 Mbps.
    - Poster: `sharp` metadata check (JPEG/PNG/WebP, sane dimensions).
    - Store duration/width/height, mark Media `READY`.
    - `autoApproveEnabled` → publish now (move files to public bucket, `PUBLISHED`, `AUTO_APPROVED` event). Otherwise `PENDING_REVIEW`.
@@ -244,7 +244,7 @@ All under `/api/v1`. Vendor and professional controllers are parallel (same serv
 | --- | --- | --- |
 | POST | `/vendor/reels` | Create reel, get upload URLs (mobile) |
 | POST | `/vendor/reels/:id/complete` | Validate uploads, submit |
-| GET | `/vendor/reels?status=&cursor=` | My reels with status, reasons, view counts |
+| GET | `/vendor/reels?status=&page=&limit=` | My reels with status, reasons and counts (page-based, like other owner lists) |
 | GET | `/vendor/reels/:id` | One reel (signed URLs while not public) |
 | PATCH | `/vendor/reels/:id` | Edit caption / product tags (or `projectId`). Allowed in `PENDING_REVIEW` and `PUBLISHED`; published edits go live immediately. |
 | DELETE | `/vendor/reels/:id` | Owner delete → `DELETED_BY_OWNER`, retention starts |
@@ -325,19 +325,23 @@ One BullMQ queue `REELS_MAINTENANCE_QUEUE` with job schedulers (`upsertJobSchedu
 ```
 src/modules/reels/
   reels.module.ts
-  controllers/  public-reels, vendor-reels, professional-reels, admin-reels
-  reels.service.ts             author flows (create, complete, edit, delete)
-  reels-moderation.service.ts  approve/reject/remove/legal hold, bucket moves, CDN purge
-  reels-feed.service.ts        public feed, profile/store lists, views
-  reels.repository.ts
-  reel-video-validator.ts      MP4 header parsing (no binaries)
+  controllers/                     vendor-reels, professional-reels (built); admin-reels, public-reels (later)
+  reels-author.service.ts          author flows: create, complete, list/get, edit, delete (built)
+  reel-lifecycle.service.ts        publish / take-down with bucket moves, retention date (built; reused by moderation)
+  reel-files.service.ts            storage keys, upload URLs, bucket moves, CDN purge (built)
+  reel-upload-validator.service.ts duration / codec / resolution / bitrate / poster rules (built)
+  reel-video-header.parser.ts      MP4 box parser over range reads (built)
+  reels.repository.ts              all Prisma access (built)
+  reels.constants.ts
+  reels-moderation.service.ts      approve/reject/remove/legal hold (step 3)
+  reels-feed.service.ts            feed, share codes, views, likes, saves, shares (step 4)
   dto/
 src/queue/processors/reels-maintenance.processor.ts
 ```
 
 Also touched: `schema.prisma` + migration, storage drivers, `platform-settings.constants.ts`, `permissions.constants.ts`, `home.service.ts`, notifications, `app.module.ts`.
 
-New env/config: `R2_PRIVATE_BUCKET`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN`. New dependency: an MP4 parser (`mp4box`).
+New env/config: `R2_PRIVATE_BUCKET`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN`. No new dependencies.
 
 ## 12. Build order
 

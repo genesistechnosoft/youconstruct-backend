@@ -1,0 +1,587 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  MediaBucket,
+  MediaContext,
+  MediaEntityType,
+  MediaProcessingStatus,
+  Prisma,
+  ProductStatus,
+  ProfessionalContentStatus,
+  ReelAuthorType,
+  ReelModerationAction,
+  ReelStatus,
+} from '../../../generated/prisma/client.js';
+import { paginate } from '../../common/utils/pagination.util';
+import { PrismaService } from '../../prisma/prisma.service';
+import { ReelFiltersDto } from './dto/reel-filters.dto';
+
+export type ReelAuthor = {
+  type: ReelAuthorType;
+  profileId: string;
+};
+
+const REEL_OWNER_SELECT = {
+  id: true,
+  authorType: true,
+  vendorProfileId: true,
+  professionalProfileId: true,
+  createdByUserId: true,
+  shortCode: true,
+  caption: true,
+  projectId: true,
+  status: true,
+  failureReason: true,
+  rejectionReason: true,
+  removalReason: true,
+  reviewedAt: true,
+  removedAt: true,
+  publishedAt: true,
+  durationSeconds: true,
+  width: true,
+  height: true,
+  viewCount: true,
+  likeCount: true,
+  saveCount: true,
+  shareCount: true,
+  uploadExpiresAt: true,
+  purgeAfter: true,
+  purgedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  deletedAt: true,
+  project: {
+    select: { id: true, title: true, status: true, isActive: true },
+  },
+  productTags: {
+    orderBy: { sortOrder: 'asc' },
+    select: {
+      product: {
+        select: { id: true, name: true, slug: true, status: true },
+      },
+    },
+  },
+} as const satisfies Prisma.ReelSelect;
+
+export type ReelOwnerRecord = Prisma.ReelGetPayload<{
+  select: typeof REEL_OWNER_SELECT;
+}>;
+
+const REEL_MEDIA_LINK_SELECT = {
+  entityId: true,
+  context: true,
+  media: {
+    select: {
+      id: true,
+      fileType: true,
+      mimeType: true,
+      sizeBytes: true,
+      width: true,
+      height: true,
+      durationSeconds: true,
+      originalKey: true,
+      bucket: true,
+      processingStatus: true,
+    },
+  },
+} as const satisfies Prisma.MediaLinkSelect;
+
+export type ReelMediaLinkRecord = Prisma.MediaLinkGetPayload<{
+  select: typeof REEL_MEDIA_LINK_SELECT;
+}>;
+
+export type ReelMediaRecord = ReelMediaLinkRecord['media'];
+
+export type CreateReelInput = {
+  reelId: string;
+  author: ReelAuthor;
+  createdByUserId: string;
+  caption: string | null;
+  projectId: string | null;
+  productIds: string[];
+  uploadExpiresAt: Date;
+  video: Prisma.MediaUncheckedCreateInput;
+  poster: Prisma.MediaUncheckedCreateInput;
+  generateShortCode: () => string;
+};
+
+const SHORT_CODE_ATTEMPTS = 3;
+
+@Injectable()
+export class ReelsRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ── Authors ────────────────────────────────────────────────────────────────
+
+  findVendorAuthor(vendorProfileId: string) {
+    return this.prisma.vendorProfile.findFirst({
+      where: { id: vendorProfileId, deletedAt: null },
+      select: { id: true, userId: true, isApproved: true },
+    });
+  }
+
+  findProfessionalAuthor(professionalProfileId: string) {
+    return this.prisma.professionalProfile.findFirst({
+      where: { id: professionalProfileId, deletedAt: null },
+      select: { id: true, userId: true, onboardingStatus: true },
+    });
+  }
+
+  countCreatedSince(author: ReelAuthor, since: Date) {
+    return this.prisma.reel.count({
+      where: { ...this.authorWhere(author), createdAt: { gte: since } },
+    });
+  }
+
+  countAwaitingReview(author: ReelAuthor) {
+    return this.prisma.reel.count({
+      where: {
+        ...this.authorWhere(author),
+        deletedAt: null,
+        status: { in: [ReelStatus.UPLOADING, ReelStatus.PENDING_REVIEW] },
+      },
+    });
+  }
+
+  // ── Link targets ───────────────────────────────────────────────────────────
+
+  findTaggableProducts(vendorProfileId: string, productIds: string[]) {
+    return this.prisma.product.findMany({
+      where: {
+        id: { in: productIds },
+        vendorId: vendorProfileId,
+        status: ProductStatus.ACTIVE,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+  }
+
+  findLinkableProject(professionalProfileId: string, projectId: string) {
+    return this.prisma.professionalProject.findFirst({
+      where: {
+        id: projectId,
+        professionalId: professionalProfileId,
+        status: ProfessionalContentStatus.APPROVED,
+        isActive: true,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+  }
+
+  // ── Reads ──────────────────────────────────────────────────────────────────
+
+  findOwnerReel(author: ReelAuthor, reelId: string) {
+    return this.prisma.reel.findFirst({
+      where: { id: reelId, ...this.authorWhere(author), deletedAt: null },
+      select: REEL_OWNER_SELECT,
+    });
+  }
+
+  async findOwnerReels(author: ReelAuthor, filters: ReelFiltersDto) {
+    const { skip, take } = paginate(filters.page, filters.limit);
+    const where: Prisma.ReelWhereInput = {
+      ...this.authorWhere(author),
+      deletedAt: null,
+      ...(filters.status && { status: filters.status }),
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.reel.findMany({
+        where,
+        select: REEL_OWNER_SELECT,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take,
+      }),
+      this.prisma.reel.count({ where }),
+    ]);
+    return { items, total };
+  }
+
+  findReelMedia(reelIds: string[]) {
+    if (reelIds.length === 0) {
+      return Promise.resolve([] as ReelMediaLinkRecord[]);
+    }
+    return this.prisma.mediaLink.findMany({
+      where: {
+        entityType: MediaEntityType.REEL,
+        entityId: { in: reelIds },
+        deletedAt: null,
+        media: { deletedAt: null },
+      },
+      select: REEL_MEDIA_LINK_SELECT,
+    });
+  }
+
+  // ── Writes ─────────────────────────────────────────────────────────────────
+
+  /** Creates the reel, its two media rows, their links and product tags in one transaction. */
+  async createWithUploads(input: CreateReelInput) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          await tx.reel.create({
+            data: {
+              id: input.reelId,
+              authorType: input.author.type,
+              ...this.authorData(input.author),
+              createdByUserId: input.createdByUserId,
+              shortCode: input.generateShortCode(),
+              caption: input.caption,
+              projectId: input.projectId,
+              status: ReelStatus.UPLOADING,
+              uploadExpiresAt: input.uploadExpiresAt,
+            },
+            select: { id: true },
+          });
+
+          await tx.media.createMany({ data: [input.video, input.poster] });
+          await tx.mediaLink.createMany({
+            data: [
+              this.linkData(input.reelId, input.video.id!, MediaContext.REEL),
+              this.linkData(
+                input.reelId,
+                input.poster.id!,
+                MediaContext.THUMBNAIL,
+              ),
+            ],
+          });
+
+          if (input.productIds.length > 0) {
+            await tx.reelProductTag.createMany({
+              data: input.productIds.map((productId, index) => ({
+                reelId: input.reelId,
+                productId,
+                sortOrder: index,
+              })),
+            });
+          }
+        });
+        return;
+      } catch (error) {
+        // The only unique value generated here that can collide is shortCode.
+        if (this.isUniqueViolation(error) && attempt < SHORT_CODE_ATTEMPTS) {
+          continue;
+        }
+        this.handlePrismaError(error);
+      }
+    }
+  }
+
+  /** UPLOADING -> PENDING_REVIEW. Returns false if another request moved it first. */
+  markUploadValidated(input: {
+    reelId: string;
+    actorUserId: string;
+    durationSeconds: number;
+    width: number;
+    height: number;
+    video: { id: string; width: number; height: number };
+    poster: { id: string; width: number; height: number };
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.reel.updateMany({
+        where: {
+          id: input.reelId,
+          status: ReelStatus.UPLOADING,
+          deletedAt: null,
+        },
+        data: {
+          status: ReelStatus.PENDING_REVIEW,
+          durationSeconds: input.durationSeconds,
+          width: input.width,
+          height: input.height,
+          uploadExpiresAt: null,
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.media.update({
+        where: { id: input.video.id },
+        data: {
+          processingStatus: MediaProcessingStatus.READY,
+          width: input.video.width,
+          height: input.video.height,
+          durationSeconds: input.durationSeconds,
+        },
+      });
+      await tx.media.update({
+        where: { id: input.poster.id },
+        data: {
+          processingStatus: MediaProcessingStatus.READY,
+          width: input.poster.width,
+          height: input.poster.height,
+        },
+      });
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: ReelModerationAction.SUBMITTED,
+          fromStatus: ReelStatus.UPLOADING,
+          toStatus: ReelStatus.PENDING_REVIEW,
+          actorUserId: input.actorUserId,
+        },
+      });
+      return true;
+    });
+  }
+
+  /** UPLOADING -> FAILED. Files are deleted by the caller, so the media rows are retired too. */
+  markUploadFailed(input: {
+    reelId: string;
+    actorUserId: string | null;
+    code: string;
+    reason: string;
+    mediaIds: string[];
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const { count } = await tx.reel.updateMany({
+        where: {
+          id: input.reelId,
+          status: ReelStatus.UPLOADING,
+          deletedAt: null,
+        },
+        data: {
+          status: ReelStatus.FAILED,
+          failureReason: input.reason.slice(0, 500),
+          uploadExpiresAt: null,
+          purgedAt: now,
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await this.retireMedia(tx, input.reelId, input.mediaIds, now);
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: ReelModerationAction.FAILED,
+          fromStatus: ReelStatus.UPLOADING,
+          toStatus: ReelStatus.FAILED,
+          actorUserId: input.actorUserId,
+          reason: input.reason.slice(0, 500),
+          metadata: { code: input.code },
+        },
+      });
+      return true;
+    });
+  }
+
+  /** PENDING_REVIEW -> PUBLISHED. Call after the files are in the public bucket. */
+  publish(input: {
+    reelId: string;
+    actorUserId: string | null;
+    action: ReelModerationAction;
+    mediaIds: string[];
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const { count } = await tx.reel.updateMany({
+        where: {
+          id: input.reelId,
+          status: ReelStatus.PENDING_REVIEW,
+          deletedAt: null,
+        },
+        data: {
+          status: ReelStatus.PUBLISHED,
+          publishedAt: now,
+          reviewedAt: now,
+          reviewedByUserId: input.actorUserId,
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.media.updateMany({
+        where: { id: { in: input.mediaIds } },
+        data: { bucket: MediaBucket.PUBLIC },
+      });
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: input.action,
+          fromStatus: ReelStatus.PENDING_REVIEW,
+          toStatus: ReelStatus.PUBLISHED,
+          actorUserId: input.actorUserId,
+        },
+      });
+      return true;
+    });
+  }
+
+  setMediaBucket(mediaIds: string[], bucket: MediaBucket) {
+    return this.prisma.media.updateMany({
+      where: { id: { in: mediaIds } },
+      data: { bucket },
+    });
+  }
+
+  updateDetails(input: {
+    reelId: string;
+    actorUserId: string;
+    caption?: string | null;
+    projectId?: string | null;
+    productIds?: string[];
+    changedFields: string[];
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const reel = await tx.reel.update({
+        where: { id: input.reelId },
+        data: {
+          ...(input.caption !== undefined && { caption: input.caption }),
+          ...(input.projectId !== undefined && { projectId: input.projectId }),
+        },
+        select: { status: true },
+      });
+
+      if (input.productIds !== undefined) {
+        await tx.reelProductTag.deleteMany({ where: { reelId: input.reelId } });
+        if (input.productIds.length > 0) {
+          await tx.reelProductTag.createMany({
+            data: input.productIds.map((productId, index) => ({
+              reelId: input.reelId,
+              productId,
+              sortOrder: index,
+            })),
+          });
+        }
+      }
+
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: ReelModerationAction.CAPTION_EDITED,
+          fromStatus: reel.status,
+          toStatus: reel.status,
+          actorUserId: input.actorUserId,
+          metadata: { fields: input.changedFields },
+        },
+      });
+    });
+  }
+
+  /**
+   * Owner delete. Retained reels keep their files until purgeAfter; reels that
+   * never passed validation are purged immediately (filesDeleted = true).
+   */
+  markDeletedByOwner(input: {
+    reelId: string;
+    fromStatus: ReelStatus;
+    actorUserId: string;
+    purgeAfter: Date | null;
+    filesDeleted: boolean;
+    mediaIds: string[];
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const { count } = await tx.reel.updateMany({
+        where: { id: input.reelId, status: input.fromStatus, deletedAt: null },
+        data: {
+          status: ReelStatus.DELETED_BY_OWNER,
+          deletedAt: now,
+          purgeAfter: input.purgeAfter,
+          uploadExpiresAt: null,
+          ...(input.filesDeleted && { purgedAt: now }),
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      if (input.filesDeleted) {
+        await this.retireMedia(tx, input.reelId, input.mediaIds, now);
+      }
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: ReelModerationAction.DELETED_BY_OWNER,
+          fromStatus: input.fromStatus,
+          toStatus: ReelStatus.DELETED_BY_OWNER,
+          actorUserId: input.actorUserId,
+        },
+      });
+      return true;
+    });
+  }
+
+  /** Hides an already-closed reel (rejected / removed / failed) from the owner's list. */
+  hideFromOwner(reelId: string) {
+    return this.prisma.reel.updateMany({
+      where: { id: reelId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private async retireMedia(
+    tx: Prisma.TransactionClient,
+    reelId: string,
+    mediaIds: string[],
+    now: Date,
+  ) {
+    await tx.media.updateMany({
+      where: { id: { in: mediaIds } },
+      data: { deletedAt: now, processingStatus: MediaProcessingStatus.FAILED },
+    });
+    await tx.mediaLink.updateMany({
+      where: {
+        entityType: MediaEntityType.REEL,
+        entityId: reelId,
+        deletedAt: null,
+      },
+      data: { deletedAt: now },
+    });
+  }
+
+  private authorWhere(author: ReelAuthor): Prisma.ReelWhereInput {
+    return author.type === ReelAuthorType.VENDOR
+      ? { vendorProfileId: author.profileId }
+      : { professionalProfileId: author.profileId };
+  }
+
+  private authorData(author: ReelAuthor) {
+    return author.type === ReelAuthorType.VENDOR
+      ? { vendorProfileId: author.profileId }
+      : { professionalProfileId: author.profileId };
+  }
+
+  private linkData(reelId: string, mediaId: string, context: MediaContext) {
+    return {
+      mediaId,
+      entityType: MediaEntityType.REEL,
+      entityId: reelId,
+      context,
+      isPrimary: context === MediaContext.REEL,
+    };
+  }
+
+  private isUniqueViolation(error: unknown) {
+    return (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    );
+  }
+
+  private handlePrismaError(error: unknown): never {
+    if (this.isUniqueViolation(error)) {
+      throw new ConflictException('Reel could not be created, please retry');
+    }
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2025'
+    ) {
+      throw new NotFoundException('Reel not found');
+    }
+    throw error;
+  }
+}
