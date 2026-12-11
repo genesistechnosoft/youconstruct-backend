@@ -266,9 +266,8 @@ Same set under `/professional/reels`.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| GET | `/reels?cursor=&limit=` | Global feed, newest first |
+| GET | `/reels?authorType=&vendorId=&professionalId=&cursor=&limit=` | Feed, newest first. Tabs: omit `authorType` for All, `VENDOR` for store reels, `PROFESSIONAL` for professional reels. `vendorId` / `professionalId` give a store or profile page its reels. Cursor paging: `meta { limit, hasMore, nextCursor }` |
 | GET | `/reels/:id` | One published reel |
-| GET | professional profile reels, vendor store reels | Follow the existing public professional / store route shapes |
 | GET | `/reels/by-code/:code` | Resolve a share link (`/r/:code`) to a published reel |
 | POST | `/reels/:id/views` | `UPDATE reels SET "viewCount" = "viewCount" + 1 WHERE id = ? AND status = 'PUBLISHED'`. Throttled per IP. |
 | POST | `/reels/:id/share` | `shareCount + 1` when the user taps share. No auth, throttled per IP. |
@@ -287,7 +286,7 @@ These need login but no `@Permissions`, since the routes are outside `/vendor/`,
 
 **`@OptionalAuth()`** (new decorator): today `JwtAuthGuard` skips token parsing on `@Public` routes. Public reel routes get `@OptionalAuth()`, which keeps them public but attaches the user when a valid Bearer token is sent, so responses can include `isLikedByMe` / `isSavedByMe`. An invalid or expired token is treated as logged out, not a 401.
 
-Public reel shape: `id, shortCode, caption, videoUrl, posterUrl, durationSeconds, width, height, viewCount, likeCount, shareCount, isLikedByMe, isSavedByMe, publishedAt, author { type, id, name, slug, avatarUrl }, products[] | project`. Author endpoints also return `saveCount`. Feed queries only return `PUBLISHED` reels whose author profile is approved and active, and only active products / published projects in the links.
+Public reel shape: `id, shortCode, caption, videoUrl, posterUrl, mimeType, durationSeconds, width, height, viewCount, likeCount, shareCount, isLikedByMe, isSavedByMe, publishedAt, author { type, id, name, slug, avatarUrl }, products [{ id, name, slug, displayPrice, imageUrl }], project { id, title } | null`. `isLikedByMe` / `isSavedByMe` are `false` for logged-out callers. Author endpoints also return `saveCount`. Feed queries only return `PUBLISHED` reels whose author profile is approved and active, and only active products / published projects in the links.
 
 ## 8. Platform settings (`reels.*`)
 
@@ -325,7 +324,7 @@ One BullMQ queue `REELS_MAINTENANCE_QUEUE` with job schedulers (`upsertJobSchedu
 ```
 src/modules/reels/
   reels.module.ts
-  controllers/                     vendor-reels, professional-reels, admin-reels (built); public-reels (step 4)
+  controllers/                     vendor-reels, professional-reels, admin-reels, public-reels (built)
   reels-author.service.ts          author flows: create, complete, list/get, edit, delete (built)
   reel-lifecycle.service.ts        publish / take-down with bucket moves, retention date (built; reused by moderation)
   reel-files.service.ts            storage keys, upload URLs, bucket moves, CDN purge (built)
@@ -335,7 +334,7 @@ src/modules/reels/
   reels.constants.ts
   reels-moderation.service.ts      admin queue, detail + history, approve/reject/remove/legal hold, notifications, audit (built)
   reel-views.service.ts            owner / admin views with file URLs and history (built)
-  reels-feed.service.ts            feed, share codes, views, likes, saves, shares (step 4)
+  reels-feed.service.ts            feed, share codes, views, likes, saves, shares, liked / saved lists, home strip (built)
   dto/
 src/queue/processors/reels-maintenance.processor.ts
 ```

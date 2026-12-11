@@ -11,7 +11,9 @@ import {
   Prisma,
   ProductStatus,
   ProfessionalContentStatus,
+  ProfessionalOnboardingStatus,
   ReelAuthorType,
+  ReelEngagementType,
   ReelModerationAction,
   ReelStatus,
 } from '../../../generated/prisma/client.js';
@@ -108,6 +110,98 @@ const REEL_EVENT_SELECT = {
 export type ReelModerationEventRecord = Prisma.ReelModerationEventGetPayload<{
   select: typeof REEL_EVENT_SELECT;
 }>;
+
+/** Published reels whose author is still approved and not deleted. */
+const PUBLIC_REEL_WHERE: Prisma.ReelWhereInput = {
+  status: ReelStatus.PUBLISHED,
+  deletedAt: null,
+  OR: [
+    {
+      authorType: ReelAuthorType.VENDOR,
+      vendorProfile: { is: { isApproved: true, deletedAt: null } },
+    },
+    {
+      authorType: ReelAuthorType.PROFESSIONAL,
+      professionalProfile: {
+        is: {
+          onboardingStatus: ProfessionalOnboardingStatus.APPROVED,
+          deletedAt: null,
+        },
+      },
+    },
+  ],
+};
+
+const REEL_PUBLIC_SELECT = {
+  id: true,
+  shortCode: true,
+  authorType: true,
+  caption: true,
+  durationSeconds: true,
+  width: true,
+  height: true,
+  viewCount: true,
+  likeCount: true,
+  shareCount: true,
+  publishedAt: true,
+  vendorProfile: { select: { id: true, businessName: true, slug: true } },
+  professionalProfile: {
+    select: { id: true, displayName: true, slug: true },
+  },
+  project: {
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      isActive: true,
+      deletedAt: true,
+    },
+  },
+  productTags: {
+    orderBy: { sortOrder: 'asc' },
+    select: {
+      product: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          deletedAt: true,
+          variants: {
+            where: { isActive: true, deletedAt: null },
+            orderBy: [{ sellingPrice: 'asc' }, { isDefault: 'desc' }],
+            take: 1,
+            select: { sellingPrice: true },
+          },
+        },
+      },
+    },
+  },
+} as const satisfies Prisma.ReelSelect;
+
+export type ReelPublicRecord = Prisma.ReelGetPayload<{
+  select: typeof REEL_PUBLIC_SELECT;
+}>;
+
+export type ReelFeedCursor = { publishedAt: Date; id: string };
+
+export type ReelFeedQuery = {
+  authorType?: ReelAuthorType;
+  vendorProfileId?: string;
+  professionalProfileId?: string;
+  cursor?: ReelFeedCursor;
+  limit: number;
+};
+
+export type EngagementCursor = { activatedAt: Date; id: string };
+
+const ENGAGEMENT_COUNTER: Record<
+  ReelEngagementType,
+  'likeCount' | 'saveCount'
+> = {
+  [ReelEngagementType.LIKE]: 'likeCount',
+  [ReelEngagementType.SAVE]: 'saveCount',
+};
 
 const REEL_MEDIA_LINK_SELECT = {
   entityId: true,
@@ -255,6 +349,193 @@ export class ReelsRepository {
       },
       select: REEL_MEDIA_LINK_SELECT,
     });
+  }
+
+  // ── Public reads ───────────────────────────────────────────────────────────
+
+  /** Newest first, keyset-paginated. Fetches limit + 1 so the caller can tell if there is more. */
+  findPublicFeed(query: ReelFeedQuery) {
+    const where: Prisma.ReelWhereInput = {
+      AND: [
+        PUBLIC_REEL_WHERE,
+        {
+          ...(query.authorType && { authorType: query.authorType }),
+          ...(query.vendorProfileId && {
+            vendorProfileId: query.vendorProfileId,
+          }),
+          ...(query.professionalProfileId && {
+            professionalProfileId: query.professionalProfileId,
+          }),
+        },
+        ...(query.cursor
+          ? [
+              {
+                OR: [
+                  { publishedAt: { lt: query.cursor.publishedAt } },
+                  {
+                    publishedAt: query.cursor.publishedAt,
+                    id: { lt: query.cursor.id },
+                  },
+                ],
+              },
+            ]
+          : []),
+      ],
+    };
+    return this.prisma.reel.findMany({
+      where,
+      select: REEL_PUBLIC_SELECT,
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+    });
+  }
+
+  findPublicReel(where: { id: string } | { shortCode: string }) {
+    return this.prisma.reel.findFirst({
+      where: { AND: [PUBLIC_REEL_WHERE, where] },
+      select: REEL_PUBLIC_SELECT,
+    });
+  }
+
+  /** Ids (of the given ones) this user currently likes / saves. */
+  async findActiveEngagements(userId: string, reelIds: string[]) {
+    if (reelIds.length === 0) {
+      return [];
+    }
+    return this.prisma.reelEngagement.findMany({
+      where: { userId, reelId: { in: reelIds }, deletedAt: null },
+      select: { reelId: true, type: true },
+    });
+  }
+
+  /** The user's liked / saved reels that are still public, most recently liked / saved first. */
+  async findEngagedReels(input: {
+    userId: string;
+    type: ReelEngagementType;
+    cursor?: EngagementCursor;
+    limit: number;
+  }) {
+    const rows = await this.prisma.reelEngagement.findMany({
+      where: {
+        userId: input.userId,
+        type: input.type,
+        deletedAt: null,
+        reel: PUBLIC_REEL_WHERE,
+        ...(input.cursor && {
+          OR: [
+            { activatedAt: { lt: input.cursor.activatedAt } },
+            {
+              activatedAt: input.cursor.activatedAt,
+              id: { lt: input.cursor.id },
+            },
+          ],
+        }),
+      },
+      orderBy: [{ activatedAt: 'desc' }, { id: 'desc' }],
+      take: input.limit + 1,
+      select: {
+        id: true,
+        activatedAt: true,
+        reel: { select: REEL_PUBLIC_SELECT },
+      },
+    });
+    return rows;
+  }
+
+  // ── Public writes ──────────────────────────────────────────────────────────
+
+  /** +1 view / share on a published reel. Returns the new count, or null if not public. */
+  async incrementCounter(reelId: string, field: 'viewCount' | 'shareCount') {
+    const { count } = await this.prisma.reel.updateMany({
+      where: { AND: [PUBLIC_REEL_WHERE, { id: reelId }] },
+      data: { [field]: { increment: 1 } },
+    });
+    if (count === 0) {
+      return null;
+    }
+    const reel = await this.prisma.reel.findUniqueOrThrow({
+      where: { id: reelId },
+      select: { viewCount: true, shareCount: true },
+    });
+    return reel[field];
+  }
+
+  /**
+   * Turns a like / save on or off. The counter on reels changes only when the
+   * state flips, inside the same transaction, so retries and double taps are safe.
+   * Returns the current counter value.
+   */
+  async setEngagement(input: {
+    reelId: string;
+    userId: string;
+    type: ReelEngagementType;
+    isActive: boolean;
+  }) {
+    const counter = ENGAGEMENT_COUNTER[input.type];
+    const key = {
+      reelId_userId_type: {
+        reelId: input.reelId,
+        userId: input.userId,
+        type: input.type,
+      },
+    };
+
+    const run = () =>
+      this.prisma.$transaction(async (tx) => {
+        let isFlipped = false;
+        if (input.isActive) {
+          const existing = await tx.reelEngagement.findUnique({
+            where: key,
+            select: { deletedAt: true },
+          });
+          if (!existing) {
+            await tx.reelEngagement.create({
+              data: {
+                reelId: input.reelId,
+                userId: input.userId,
+                type: input.type,
+              },
+            });
+            isFlipped = true;
+          } else if (existing.deletedAt) {
+            const { count } = await tx.reelEngagement.updateMany({
+              where: { ...key.reelId_userId_type, deletedAt: { not: null } },
+              data: { deletedAt: null, activatedAt: new Date() },
+            });
+            isFlipped = count === 1;
+          }
+        } else {
+          const { count } = await tx.reelEngagement.updateMany({
+            where: { ...key.reelId_userId_type, deletedAt: null },
+            data: { deletedAt: new Date() },
+          });
+          isFlipped = count === 1;
+        }
+
+        const reel = isFlipped
+          ? await tx.reel.update({
+              where: { id: input.reelId },
+              data: {
+                [counter]: input.isActive ? { increment: 1 } : { decrement: 1 },
+              },
+              select: { likeCount: true, saveCount: true },
+            })
+          : await tx.reel.findUniqueOrThrow({
+              where: { id: input.reelId },
+              select: { likeCount: true, saveCount: true },
+            });
+        return reel[counter];
+      });
+
+    try {
+      return await run();
+    } catch (error) {
+      // Two first-time likes raced on create: the other one won, so re-read.
+      if (this.isUniqueViolation(error)) {
+        return run();
+      }
+      throw error;
+    }
   }
 
   // ── Admin reads ────────────────────────────────────────────────────────────

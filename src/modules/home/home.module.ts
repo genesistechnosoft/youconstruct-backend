@@ -4,6 +4,7 @@ import { BrandsModule } from '../brands/brands.module';
 import { CategoriesModule } from '../categories/categories.module';
 import { CouponsModule } from '../coupons/coupons.module';
 import { ProductsModule } from '../products/products.module';
+import { ReelsModule } from '../reels/reels.module';
 import { VendorDashboardModule } from '../vendor-dashboard/vendor-dashboard.module';
 import { HomeController } from './home.controller';
 import { HomeService } from './home.service';
@@ -15,6 +16,7 @@ import { HomeService } from './home.service';
     CategoriesModule,
     CouponsModule,
     ProductsModule,
+    ReelsModule,
     VendorDashboardModule,
   ],
   controllers: [HomeController],
