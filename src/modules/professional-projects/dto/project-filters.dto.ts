@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
@@ -10,6 +10,7 @@ import {
   Min,
 } from 'class-validator';
 import { ProfessionalContentStatus } from '../../../../generated/prisma/client.js';
+import { ToBoolean } from '../../../common/utils/boolean-transform.util';
 
 export class ProjectFiltersDto {
   @ApiPropertyOptional({ enum: ProfessionalContentStatus })
@@ -22,14 +23,7 @@ export class ProjectFiltersDto {
     description: 'Filter by active flag. Omit to return both.',
   })
   @IsOptional()
-  // Read the raw query value from `obj`: with enableImplicitConversion the
-  // `value` arrives already coerced via Boolean("false") === true.
-  @Transform(({ obj }: { obj: Record<string, unknown> }) => {
-    const raw = obj.isActive;
-    if (raw === 'true' || raw === true) return true;
-    if (raw === 'false' || raw === false) return false;
-    return raw as boolean | undefined;
-  })
+  @ToBoolean()
   @IsBoolean()
   isActive?: boolean;
 

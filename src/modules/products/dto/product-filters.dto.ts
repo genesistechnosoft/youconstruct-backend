@@ -1,7 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import { IsBoolean, IsEnum, IsInt, IsOptional, Min } from 'class-validator';
 import { ProductStatus } from '../../../../generated/prisma/client.js';
+import { ToBoolean } from '../../../common/utils/boolean-transform.util';
 
 export class ProductFiltersDto {
   @ApiPropertyOptional({ enum: ProductStatus, example: ProductStatus.DRAFT })
@@ -11,11 +12,7 @@ export class ProductFiltersDto {
 
   @ApiPropertyOptional({ example: true })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => {
-    if (value === 'true' || value === true) return true;
-    if (value === 'false' || value === false) return false;
-    return value as boolean | undefined;
-  })
+  @ToBoolean()
   @IsBoolean()
   hasCatalogDraft?: boolean;
 
