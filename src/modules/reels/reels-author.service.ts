@@ -2,7 +2,6 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   MediaAccessLevel,
-  MediaContext,
   MediaFileType,
   MediaOwnerType,
   MediaProcessingStatus,
@@ -24,13 +23,13 @@ import { ReelPosterFileDto, ReelVideoFileDto } from './dto/create-reel.dto';
 import { ReelFiltersDto } from './dto/reel-filters.dto';
 import { ReelFilesService } from './reel-files.service';
 import { ReelLifecycleService } from './reel-lifecycle.service';
+import { ReelFilePair, ReelViewsService } from './reel-views.service';
 import {
   ReelUploadRejection,
   ReelUploadValidatorService,
 } from './reel-upload-validator.service';
 import {
   ReelAuthor,
-  ReelMediaLinkRecord,
   ReelMediaRecord,
   ReelOwnerRecord,
   ReelsRepository,
@@ -57,8 +56,6 @@ export type UpdateReelInput = {
   projectId?: string | null;
 };
 
-type ReelFilePair = { video?: ReelMediaRecord; poster?: ReelMediaRecord };
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MB = 1024 * 1024;
 
@@ -80,17 +77,18 @@ export class ReelsAuthorService {
     private readonly validator: ReelUploadValidatorService,
     private readonly platformSettings: PlatformSettingsService,
     private readonly storageService: StorageService,
+    private readonly views: ReelViewsService,
   ) {}
 
   // ── Reads (allowed even when not approved / suspended) ─────────────────────
 
   async listMyReels(author: ReelAuthor, filters: ReelFiltersDto) {
     const { items, total } = await this.repo.findOwnerReels(author, filters);
-    const media = await this.groupMedia(items.map((item) => item.id));
+    const media = await this.views.loadFiles(items.map((item) => item.id));
     return {
       message: 'Reels fetched successfully',
       data: await Promise.all(
-        items.map((item) => this.toOwnerView(item, media.get(item.id))),
+        items.map((item) => this.views.toOwnerView(item, media.get(item.id))),
       ),
       meta: paginationMeta(filters.page, filters.limit, total),
     };
@@ -100,7 +98,7 @@ export class ReelsAuthorService {
     const reel = await this.requireOwnerReel(author, reelId);
     return {
       message: 'Reel fetched successfully',
-      data: await this.loadOwnerView(reel),
+      data: await this.views.loadOwnerView(reel),
     };
   }
 
@@ -185,7 +183,7 @@ export class ReelsAuthorService {
     return {
       message: 'Reel created. Upload the files, then call complete.',
       data: {
-        reel: await this.loadOwnerView(reel),
+        reel: await this.views.loadOwnerView(reel),
         upload: {
           video: {
             url: videoUpload.url,
@@ -211,7 +209,7 @@ export class ReelsAuthorService {
     ) {
       return {
         message: 'Reel already submitted',
-        data: await this.loadOwnerView(reel),
+        data: await this.views.loadOwnerView(reel),
       };
     }
     if (reel.status !== ReelStatus.UPLOADING) {
@@ -222,7 +220,9 @@ export class ReelsAuthorService {
     }
     await this.requireCanPost(author);
 
-    const files = this.pickFiles(await this.repo.findReelMedia([reel.id]));
+    const files = this.views.pickFiles(
+      await this.repo.findReelMedia([reel.id]),
+    );
     const { video, poster } = files;
     if (!video || !poster) {
       throw new NotFoundException('Reel files not found');
@@ -325,7 +325,7 @@ export class ReelsAuthorService {
 
     return {
       message,
-      data: await this.loadOwnerView(
+      data: await this.views.loadOwnerView(
         await this.requireOwnerReel(author, reelId),
       ),
     };
@@ -391,7 +391,7 @@ export class ReelsAuthorService {
     return {
       message:
         changedFields.length > 0 ? 'Reel updated successfully' : 'No changes',
-      data: await this.loadOwnerView(
+      data: await this.views.loadOwnerView(
         await this.requireOwnerReel(author, reelId),
       ),
     };
@@ -592,82 +592,6 @@ export class ReelsAuthorService {
       throw new NotFoundException('Reel not found');
     }
     return reel;
-  }
-
-  private async loadOwnerView(reel: ReelOwnerRecord) {
-    const media = await this.groupMedia([reel.id]);
-    return this.toOwnerView(reel, media.get(reel.id));
-  }
-
-  private async groupMedia(reelIds: string[]) {
-    const links = await this.repo.findReelMedia(reelIds);
-    const linksByReel = new Map<string, ReelMediaLinkRecord[]>();
-    for (const link of links) {
-      const reelLinks = linksByReel.get(link.entityId) ?? [];
-      reelLinks.push(link);
-      linksByReel.set(link.entityId, reelLinks);
-    }
-    const grouped = new Map<string, ReelFilePair>();
-    for (const [reelId, reelLinks] of linksByReel) {
-      grouped.set(reelId, this.pickFiles(reelLinks));
-    }
-    return grouped;
-  }
-
-  private pickFiles(links: ReelMediaLinkRecord[]): ReelFilePair {
-    return {
-      video: links.find((link) => link.context === MediaContext.REEL)?.media,
-      poster: links.find((link) => link.context === MediaContext.THUMBNAIL)
-        ?.media,
-    };
-  }
-
-  private async toOwnerView(reel: ReelOwnerRecord, files: ReelFilePair = {}) {
-    const fileUrl = async (media?: ReelMediaRecord) =>
-      media?.processingStatus === MediaProcessingStatus.READY && !reel.purgedAt
-        ? this.files.urlFor({ key: media.originalKey, bucket: media.bucket })
-        : null;
-
-    const [videoUrl, posterUrl] = await Promise.all([
-      fileUrl(files.video),
-      fileUrl(files.poster),
-    ]);
-
-    return {
-      id: reel.id,
-      shortCode: reel.shortCode,
-      authorType: reel.authorType,
-      status: reel.status,
-      caption: reel.caption,
-      failureReason: reel.failureReason,
-      rejectionReason: reel.rejectionReason,
-      removalReason: reel.removalReason,
-      durationSeconds: reel.durationSeconds,
-      width: reel.width,
-      height: reel.height,
-      viewCount: reel.viewCount,
-      likeCount: reel.likeCount,
-      saveCount: reel.saveCount,
-      shareCount: reel.shareCount,
-      video: files.video
-        ? {
-            url: videoUrl,
-            mimeType: files.video.mimeType,
-            sizeBytes: files.video.sizeBytes,
-          }
-        : null,
-      posterUrl,
-      ...(reel.authorType === ReelAuthorType.VENDOR
-        ? { products: reel.productTags.map((tag) => tag.product) }
-        : { project: reel.project }),
-      createdByUserId: reel.createdByUserId,
-      uploadExpiresAt: reel.uploadExpiresAt,
-      publishedAt: reel.publishedAt,
-      reviewedAt: reel.reviewedAt,
-      removedAt: reel.removedAt,
-      createdAt: reel.createdAt,
-      updatedAt: reel.updatedAt,
-    };
   }
 
   private generateShortCode() {

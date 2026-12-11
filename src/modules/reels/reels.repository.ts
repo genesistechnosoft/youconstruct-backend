@@ -17,6 +17,7 @@ import {
 } from '../../../generated/prisma/client.js';
 import { paginate } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AdminReelFiltersDto } from './dto/admin-reel-filters.dto';
 import { ReelFiltersDto } from './dto/reel-filters.dto';
 
 export type ReelAuthor = {
@@ -68,6 +69,44 @@ const REEL_OWNER_SELECT = {
 
 export type ReelOwnerRecord = Prisma.ReelGetPayload<{
   select: typeof REEL_OWNER_SELECT;
+}>;
+
+const USER_REF_SELECT = { select: { id: true, name: true } } as const;
+
+const REEL_ADMIN_SELECT = {
+  ...REEL_OWNER_SELECT,
+  isOnLegalHold: true,
+  legalHoldReason: true,
+  legalHoldAt: true,
+  vendorProfile: {
+    select: { id: true, businessName: true, slug: true, userId: true },
+  },
+  professionalProfile: {
+    select: { id: true, displayName: true, slug: true, userId: true },
+  },
+  createdBy: USER_REF_SELECT,
+  reviewedBy: USER_REF_SELECT,
+  removedBy: USER_REF_SELECT,
+  legalHoldBy: USER_REF_SELECT,
+} as const satisfies Prisma.ReelSelect;
+
+export type ReelAdminRecord = Prisma.ReelGetPayload<{
+  select: typeof REEL_ADMIN_SELECT;
+}>;
+
+const REEL_EVENT_SELECT = {
+  id: true,
+  action: true,
+  fromStatus: true,
+  toStatus: true,
+  reason: true,
+  metadata: true,
+  createdAt: true,
+  actor: USER_REF_SELECT,
+} as const satisfies Prisma.ReelModerationEventSelect;
+
+export type ReelModerationEventRecord = Prisma.ReelModerationEventGetPayload<{
+  select: typeof REEL_EVENT_SELECT;
 }>;
 
 const REEL_MEDIA_LINK_SELECT = {
@@ -215,6 +254,76 @@ export class ReelsRepository {
         media: { deletedAt: null },
       },
       select: REEL_MEDIA_LINK_SELECT,
+    });
+  }
+
+  // ── Admin reads ────────────────────────────────────────────────────────────
+
+  /** Includes owner-deleted reels; admins see every reel. */
+  findByIdForAdmin(reelId: string) {
+    return this.prisma.reel.findUnique({
+      where: { id: reelId },
+      select: REEL_ADMIN_SELECT,
+    });
+  }
+
+  async findForAdmin(filters: AdminReelFiltersDto) {
+    const { skip, take } = paginate(filters.page, filters.limit);
+    const search = filters.search?.trim();
+    const where: Prisma.ReelWhereInput = {
+      // Unfinished uploads are noise in the queue unless asked for.
+      status: filters.status ?? { not: ReelStatus.UPLOADING },
+      ...(filters.authorType && { authorType: filters.authorType }),
+      ...(filters.vendorProfileId && {
+        vendorProfileId: filters.vendorProfileId,
+      }),
+      ...(filters.professionalProfileId && {
+        professionalProfileId: filters.professionalProfileId,
+      }),
+      ...(filters.isOnLegalHold !== undefined && {
+        isOnLegalHold: filters.isOnLegalHold,
+      }),
+      ...(search && {
+        OR: [
+          { shortCode: search },
+          { caption: { contains: search, mode: 'insensitive' } },
+          {
+            vendorProfile: {
+              businessName: { contains: search, mode: 'insensitive' },
+            },
+          },
+          {
+            professionalProfile: {
+              displayName: { contains: search, mode: 'insensitive' },
+            },
+          },
+        ],
+      }),
+    };
+    // The review queue is first-in, first-out; everything else newest first.
+    const orderBy: Prisma.ReelOrderByWithRelationInput =
+      filters.status === ReelStatus.PENDING_REVIEW
+        ? { updatedAt: 'asc' }
+        : { createdAt: 'desc' };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.reel.findMany({
+        where,
+        select: REEL_ADMIN_SELECT,
+        orderBy,
+        skip,
+        take,
+      }),
+      this.prisma.reel.count({ where }),
+    ]);
+    return { items, total };
+  }
+
+  findModerationEvents(reelId: string) {
+    return this.prisma.reelModerationEvent.findMany({
+      where: { reelId },
+      select: REEL_EVENT_SELECT,
+      orderBy: { createdAt: 'asc' },
     });
   }
 
@@ -412,6 +521,130 @@ export class ReelsRepository {
           fromStatus: ReelStatus.PENDING_REVIEW,
           toStatus: ReelStatus.PUBLISHED,
           actorUserId: input.actorUserId,
+        },
+      });
+      return true;
+    });
+  }
+
+  /** PENDING_REVIEW -> REJECTED. Files stay private until purgeAfter. */
+  reject(input: {
+    reelId: string;
+    actorUserId: string;
+    reason: string;
+    purgeAfter: Date;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const { count } = await tx.reel.updateMany({
+        where: { id: input.reelId, status: ReelStatus.PENDING_REVIEW },
+        data: {
+          status: ReelStatus.REJECTED,
+          rejectionReason: input.reason,
+          reviewedAt: now,
+          reviewedByUserId: input.actorUserId,
+          purgeAfter: input.purgeAfter,
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: ReelModerationAction.REJECTED,
+          fromStatus: ReelStatus.PENDING_REVIEW,
+          toStatus: ReelStatus.REJECTED,
+          actorUserId: input.actorUserId,
+          reason: input.reason,
+        },
+      });
+      return true;
+    });
+  }
+
+  /** PUBLISHED -> REMOVED_BY_ADMIN. Hides the reel at once; the caller moves the files. */
+  removeByAdmin(input: {
+    reelId: string;
+    actorUserId: string;
+    reason: string;
+    purgeAfter: Date;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const { count } = await tx.reel.updateMany({
+        where: { id: input.reelId, status: ReelStatus.PUBLISHED },
+        data: {
+          status: ReelStatus.REMOVED_BY_ADMIN,
+          removalReason: input.reason,
+          removedAt: now,
+          removedByUserId: input.actorUserId,
+          purgeAfter: input.purgeAfter,
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: ReelModerationAction.REMOVED,
+          fromStatus: ReelStatus.PUBLISHED,
+          toStatus: ReelStatus.REMOVED_BY_ADMIN,
+          actorUserId: input.actorUserId,
+          reason: input.reason,
+        },
+      });
+      return true;
+    });
+  }
+
+  /** Turns legal hold on or off. Returns false when it is already in that state. */
+  setLegalHold(input: {
+    reelId: string;
+    actorUserId: string;
+    isOnLegalHold: boolean;
+    reason: string | null;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.reel.updateMany({
+        where: {
+          id: input.reelId,
+          isOnLegalHold: !input.isOnLegalHold,
+          // Nothing left to hold once the files are purged.
+          ...(input.isOnLegalHold && { purgedAt: null }),
+        },
+        data: input.isOnLegalHold
+          ? {
+              isOnLegalHold: true,
+              legalHoldReason: input.reason,
+              legalHoldByUserId: input.actorUserId,
+              legalHoldAt: new Date(),
+            }
+          : {
+              isOnLegalHold: false,
+              legalHoldReason: null,
+              legalHoldByUserId: null,
+              legalHoldAt: null,
+            },
+      });
+      if (count === 0) {
+        return false;
+      }
+      const reel = await tx.reel.findUniqueOrThrow({
+        where: { id: input.reelId },
+        select: { status: true },
+      });
+      await tx.reelModerationEvent.create({
+        data: {
+          reelId: input.reelId,
+          action: input.isOnLegalHold
+            ? ReelModerationAction.LEGAL_HOLD_ON
+            : ReelModerationAction.LEGAL_HOLD_OFF,
+          fromStatus: reel.status,
+          toStatus: reel.status,
+          actorUserId: input.actorUserId,
+          reason: input.reason,
         },
       });
       return true;

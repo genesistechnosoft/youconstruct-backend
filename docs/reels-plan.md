@@ -325,7 +325,7 @@ One BullMQ queue `REELS_MAINTENANCE_QUEUE` with job schedulers (`upsertJobSchedu
 ```
 src/modules/reels/
   reels.module.ts
-  controllers/                     vendor-reels, professional-reels (built); admin-reels, public-reels (later)
+  controllers/                     vendor-reels, professional-reels, admin-reels (built); public-reels (step 4)
   reels-author.service.ts          author flows: create, complete, list/get, edit, delete (built)
   reel-lifecycle.service.ts        publish / take-down with bucket moves, retention date (built; reused by moderation)
   reel-files.service.ts            storage keys, upload URLs, bucket moves, CDN purge (built)
@@ -333,7 +333,8 @@ src/modules/reels/
   reel-video-header.parser.ts      MP4 box parser over range reads (built)
   reels.repository.ts              all Prisma access (built)
   reels.constants.ts
-  reels-moderation.service.ts      approve/reject/remove/legal hold (step 3)
+  reels-moderation.service.ts      admin queue, detail + history, approve/reject/remove/legal hold, notifications, audit (built)
+  reel-views.service.ts            owner / admin views with file URLs and history (built)
   reels-feed.service.ts            feed, share codes, views, likes, saves, shares (step 4)
   dto/
 src/queue/processors/reels-maintenance.processor.ts

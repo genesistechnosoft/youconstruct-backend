@@ -202,6 +202,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
       bulkUpload: true,
       returns: true,
       professional: true,
+      reels: true,
     },
     isEditable: true,
     isPublic: false,
