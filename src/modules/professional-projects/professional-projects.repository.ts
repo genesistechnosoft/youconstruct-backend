@@ -22,6 +22,8 @@ const PROJECT_SELECT = {
   budgetRange: true,
   completionYear: true,
   status: true,
+  isActive: true,
+  sortOrder: true,
   rejectionReason: true,
   removalReason: true,
   submittedAt: true,
@@ -82,6 +84,7 @@ export class ProfessionalProjectsRepository {
       professionalId,
       deletedAt: null,
       ...(filters.status && { status: filters.status }),
+      ...(filters.isActive !== undefined && { isActive: filters.isActive }),
       ...(filters.search && {
         title: { contains: filters.search, mode: 'insensitive' },
       }),
@@ -91,7 +94,7 @@ export class ProfessionalProjectsRepository {
       this.prisma.professionalProject.findMany({
         where,
         select: PROJECT_SELECT,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
         skip,
         take,
       }),
@@ -107,6 +110,7 @@ export class ProfessionalProjectsRepository {
     const where: Prisma.ProfessionalProjectWhereInput = {
       deletedAt: null,
       ...(filters.status && { status: filters.status }),
+      ...(filters.isActive !== undefined && { isActive: filters.isActive }),
       ...(filters.search && {
         title: { contains: filters.search, mode: 'insensitive' },
       }),
@@ -129,6 +133,59 @@ export class ProfessionalProjectsRepository {
   countNonDeleted(professionalId: string) {
     return this.prisma.professionalProject.count({
       where: { professionalId, deletedAt: null },
+    });
+  }
+
+  /** Next sortOrder for a professional: new projects go to the end of the list. */
+  async findNextSortOrder(professionalId: string) {
+    const result = await this.prisma.professionalProject.aggregate({
+      where: { professionalId, deletedAt: null },
+      _max: { sortOrder: true },
+    });
+    return (result._max.sortOrder ?? -1) + 1;
+  }
+
+  /**
+   * Moves one project to `targetIndex` in the professional's list (0-based,
+   * clamped to the end). Other projects shift by one. sortOrder is rewritten
+   * as 0..n-1 so gaps left by deleted projects are closed; only rows whose
+   * value changes are updated.
+   */
+  moveToPosition(
+    professionalId: string,
+    projectId: string,
+    targetIndex: number,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.professionalProject.findMany({
+        where: { professionalId, deletedAt: null },
+        select: { id: true, sortOrder: true },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+      });
+
+      const fromIndex = rows.findIndex((r) => r.id === projectId);
+      if (fromIndex === -1) throw new NotFoundException('Project not found');
+
+      const [moved] = rows.splice(fromIndex, 1);
+      rows.splice(Math.min(targetIndex, rows.length), 0, moved);
+
+      await Promise.all(
+        rows
+          .map((row, index) => ({ row, index }))
+          .filter(({ row, index }) => row.sortOrder !== index)
+          .map(({ row, index }) =>
+            tx.professionalProject.update({
+              where: { id: row.id },
+              data: { sortOrder: index },
+              select: { id: true },
+            }),
+          ),
+      );
+
+      return tx.professionalProject.findFirst({
+        where: { id: projectId },
+        select: PROJECT_SELECT,
+      });
     });
   }
 

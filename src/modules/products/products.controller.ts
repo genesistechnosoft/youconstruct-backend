@@ -50,6 +50,7 @@ import { SetAttributesDto } from './dto/set-attributes.dto';
 import { UpdateInventoryDto } from './dto/update-inventory.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
+import { NewArrivalsDto } from './dto/new-arrivals.dto';
 import { ProductsService } from './products.service';
 
 @ApiTags('Products')
@@ -64,6 +65,18 @@ export class ProductsController {
   @ApiOperation({ summary: 'Browse active products' })
   browseProducts(@Query() filters: BrowseProductsDto) {
     return this.productsService.browseProducts(filters);
+  }
+
+  @Get('new-arrivals')
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'New arrivals',
+    description:
+      'Active products that first went live within the admin-set window (catalog.newArrivalDays, default 30), newest first. Falls back to the latest live products when none qualify (meta.isFallback).',
+  })
+  getNewArrivals(@Query() filters: NewArrivalsDto) {
+    return this.productsService.getNewArrivals(filters);
   }
 
   @Get('by-slug/:slug')

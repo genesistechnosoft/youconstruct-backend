@@ -3,10 +3,6 @@ import { BannersService } from '../banners/banners.service';
 import { BrandsService } from '../brands/brands.service';
 import { CategoriesService } from '../categories/categories.service';
 import { CouponsService } from '../coupons/coupons.service';
-import {
-  BrowseSortBy,
-  BrowseSortOrder,
-} from '../products/dto/browse-products.dto';
 import { ProductsService } from '../products/products.service';
 import { VendorDashboardService } from '../vendor-dashboard/vendor-dashboard.service';
 
@@ -22,18 +18,13 @@ export class HomeService {
   ) {}
 
   async getHome() {
-    const [banners, brands, categories, coupons, products, vendors] =
+    const [banners, brands, categories, coupons, newArrivals, vendors] =
       await Promise.all([
         this.bannersService.findPublic(),
         this.brandsService.listHighlights(12),
         this.categoriesService.listPublicParents(),
         this.couponsService.listPublicPlatform(10),
-        this.productsService.browseProducts({
-          sortBy: BrowseSortBy.CREATED_AT,
-          sortOrder: BrowseSortOrder.DESC,
-          page: 1,
-          limit: 10,
-        }),
+        this.productsService.getNewArrivalsStrip(10, 3),
         this.vendorDashboardService.listPublic({ page: 1, limit: 10 }),
       ]);
 
@@ -44,7 +35,7 @@ export class HomeService {
         brands,
         categories,
         coupons,
-        products: products.data,
+        newArrivals,
         vendors: vendors.data,
       },
     };

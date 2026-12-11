@@ -34,6 +34,7 @@ import { UpdateProjectDto } from './dto/update-project.dto';
 import { ProjectFiltersDto } from './dto/project-filters.dto';
 import { RejectProjectDto, RemoveProjectDto } from './dto/moderate-project.dto';
 import { ReorderMediaLinksDto } from '../media/dto/reorder-media-links.dto';
+import { MoveProjectDto } from './dto/move-project.dto';
 import { ProfessionalProjectsRepository } from './professional-projects.repository';
 
 /** 30-day fallback — matches the platform setting default. Never 0 to avoid accidental instant purge. */
@@ -92,6 +93,7 @@ export class ProfessionalProjectsService {
       );
     }
 
+    const sortOrder = await this.repo.findNextSortOrder(profileId);
     const project = await this.repo.create(profileId, {
       title: dto.title,
       description: dto.description,
@@ -100,6 +102,8 @@ export class ProfessionalProjectsService {
       budgetRange: dto.budgetRange,
       completionYear: dto.completionYear,
       status: ProfessionalContentStatus.DRAFT,
+      isActive: true,
+      sortOrder,
       professional: { connect: { id: profileId } },
     });
 
@@ -214,6 +218,53 @@ export class ProfessionalProjectsService {
 
     await this.repo.softDelete(projectId);
     return { message: 'Project deleted successfully' };
+  }
+
+  /**
+   * Visibility toggle owned by the professional. Does not touch moderation
+   * status: an APPROVED project stays APPROVED, it is just hidden from the
+   * public profile while inactive.
+   */
+  async setProjectActive(
+    profileId: string,
+    projectId: string,
+    isActive: boolean,
+  ) {
+    await this.professionalsService.requireApprovedProfile(profileId);
+    const project = await this.repo.findByIdAndOwner(projectId, profileId);
+    if (!project) throw new NotFoundException('Project not found');
+    if (project.status === ProfessionalContentStatus.REMOVED) {
+      throw domainBadRequest(
+        DOMAIN_ERROR_CODES.CONTENT_REMOVED,
+        'REMOVED projects cannot be activated or deactivated',
+      );
+    }
+
+    const updated =
+      project.isActive === isActive
+        ? project
+        : await this.repo.update(projectId, { isActive });
+
+    return {
+      message: isActive
+        ? 'Project activated successfully'
+        : 'Project deactivated successfully',
+      data: updated,
+    };
+  }
+
+  /** Display order only: does not touch status or isActive, no re-review. */
+  async moveProject(profileId: string, projectId: string, dto: MoveProjectDto) {
+    await this.professionalsService.requireApprovedProfile(profileId);
+    const project = await this.repo.findByIdAndOwner(projectId, profileId);
+    if (!project) throw new NotFoundException('Project not found');
+
+    const moved = await this.repo.moveToPosition(
+      profileId,
+      projectId,
+      dto.sortOrder,
+    );
+    return { message: 'Project moved successfully', data: moved };
   }
 
   async uploadProjectPhoto(
@@ -462,7 +513,10 @@ export class ProfessionalProjectsService {
       projectIds,
     );
     type PhotoLink = (typeof links)[number];
-    const map = new Map<string, Awaited<ReturnType<typeof this.mediaService.withUrls>>[]>();
+    const map = new Map<
+      string,
+      Awaited<ReturnType<typeof this.mediaService.withUrls>>[]
+    >();
     const resolved = await Promise.all(
       links.map((l: PhotoLink) => this.mediaService.withUrls(l.media)),
     );

@@ -34,6 +34,7 @@ import { ReorderMediaLinksDto } from '../media/dto/reorder-media-links.dto';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { ProjectFiltersDto } from './dto/project-filters.dto';
+import { MoveProjectDto } from './dto/move-project.dto';
 import { RejectProjectDto, RemoveProjectDto } from './dto/moderate-project.dto';
 import { ProfessionalProjectsService } from './professional-projects.service';
 
@@ -81,6 +82,53 @@ export class ProfessionalProjectsController {
   ) {
     const profileId = requireProfessionalEntityId(user);
     return this.service.createProject(profileId, dto);
+  }
+
+  @Patch(':id/sort-order')
+  @HttpCode(200)
+  @Permissions(PERMISSIONS.PROFESSIONAL.PORTFOLIO_EDIT)
+  @ApiOperation({
+    summary: 'Move a project to a position in my list',
+    description:
+      'sortOrder is the 0-based target position in the full list; other projects shift by one. Does not change moderation status.',
+  })
+  move(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MoveProjectDto,
+  ) {
+    const profileId = requireProfessionalEntityId(user);
+    return this.service.moveProject(profileId, id, dto);
+  }
+
+  @Patch(':id/activate')
+  @HttpCode(200)
+  @Permissions(PERMISSIONS.PROFESSIONAL.PORTFOLIO_EDIT)
+  @ApiOperation({
+    summary: 'Activate a project (show it on the public profile once approved)',
+    description: 'Does not change moderation status.',
+  })
+  activate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const profileId = requireProfessionalEntityId(user);
+    return this.service.setProjectActive(profileId, id, true);
+  }
+
+  @Patch(':id/deactivate')
+  @HttpCode(200)
+  @Permissions(PERMISSIONS.PROFESSIONAL.PORTFOLIO_EDIT)
+  @ApiOperation({
+    summary: 'Deactivate a project (hide it from the public profile)',
+    description: 'Does not change moderation status.',
+  })
+  deactivate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const profileId = requireProfessionalEntityId(user);
+    return this.service.setProjectActive(profileId, id, false);
   }
 
   @Patch(':id')

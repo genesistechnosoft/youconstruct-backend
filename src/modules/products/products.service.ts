@@ -25,11 +25,13 @@ import { LinkMediaDto } from '../media/dto/link-media.dto';
 import { ReorderMediaLinksDto } from '../media/dto/reorder-media-links.dto';
 import { MediaService } from '../media/media.service';
 import { NotificationEmitterService } from '../notifications/notification-emitter.service';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { PERMISSIONS } from '../rbac/permissions.constants';
 import { RbacService } from '../rbac/rbac.service';
 import { SecurityAuditService } from '../rbac/security-audit.service';
 import { VendorStoreService } from '../vendor-store/vendor-store.service';
 import { BrowseProductsDto } from './dto/browse-products.dto';
+import { NewArrivalsDto } from './dto/new-arrivals.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { CreateVariantDto } from './dto/create-variant.dto';
 import { LinkThumbnailDto } from './dto/link-thumbnail.dto';
@@ -75,6 +77,7 @@ export class ProductsService {
     private readonly notifications: NotificationEmitterService,
     private readonly categoriesService: CategoriesService,
     private readonly rbacService: RbacService,
+    private readonly platformSettings: PlatformSettingsService,
   ) {}
 
   async getMyProducts(userId: string, filters: ProductFiltersDto) {
@@ -1526,6 +1529,99 @@ export class ProductsService {
     };
   }
 
+  /**
+   * Products that first went live within the `catalog.newArrivalDays` window,
+   * newest first. If none qualify, falls back to the latest live products
+   * (meta.isFallback = true) so the section is never empty.
+   */
+  async getNewArrivals(filters: NewArrivalsDto) {
+    const [windowDays, visibleCategoryIds] = await Promise.all([
+      this.getNewArrivalDays(),
+      this.categoriesService.getVisibleCategoryIds(),
+    ]);
+    const query = {
+      categoryIds: filters.categoryIds,
+      brandId: filters.brandId,
+      page: filters.page,
+      limit: filters.limit,
+      sortBy: 'publishedAt' as const,
+      sortOrder: 'desc' as const,
+      visibleCategoryIds,
+    };
+
+    let isFallback = false;
+    let result = await this.productsRepository.findPublic({
+      ...query,
+      publishedSince: this.daysAgo(windowDays),
+    });
+    if (result.total === 0) {
+      isFallback = true;
+      result = await this.productsRepository.findPublic(query);
+    }
+
+    return {
+      message: 'New arrivals fetched successfully',
+      data: await this.toBrowseCards(result.items),
+      meta: {
+        ...this.getMeta(filters.page, filters.limit, result.total),
+        windowDays,
+        isFallback,
+      },
+    };
+  }
+
+  /**
+   * Home-page strip: same rule as getNewArrivals, but at most
+   * `maxPerVendor` products per vendor so one bulk upload cannot fill it.
+   * The cap is relaxed only when there are not enough other vendors.
+   */
+  async getNewArrivalsStrip(limit = 10, maxPerVendor = 3) {
+    const [windowDays, visibleCategoryIds] = await Promise.all([
+      this.getNewArrivalDays(),
+      this.categoriesService.getVisibleCategoryIds(),
+    ]);
+    const query = {
+      page: 1,
+      limit: 100,
+      sortBy: 'publishedAt' as const,
+      sortOrder: 'desc' as const,
+      visibleCategoryIds,
+    };
+
+    let candidates = await this.productsRepository.findPublic({
+      ...query,
+      publishedSince: this.daysAgo(windowDays),
+    });
+    if (candidates.total === 0) {
+      candidates = await this.productsRepository.findPublic(query);
+    }
+
+    const picked: typeof candidates.items = [];
+    const skipped: typeof candidates.items = [];
+    const perVendor = new Map<string, number>();
+    for (const item of candidates.items) {
+      if (picked.length >= limit) break;
+      const count = perVendor.get(item.vendor.id) ?? 0;
+      if (count >= maxPerVendor) {
+        skipped.push(item);
+        continue;
+      }
+      perVendor.set(item.vendor.id, count + 1);
+      picked.push(item);
+    }
+    const ordered = [
+      ...picked,
+      ...skipped.slice(0, Math.max(limit - picked.length, 0)),
+    ];
+    // Keep newest-first order after topping up from skipped items.
+    const order = new Map(
+      candidates.items.map((item, index) => [item.id, index]),
+    );
+    ordered.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+
+    return this.toBrowseCards(ordered);
+  }
+
   async browseVendorProducts(vendorId: string, page = 1, limit = 20) {
     const visibleCategoryIds =
       await this.categoriesService.getVisibleCategoryIds();
@@ -1629,10 +1725,7 @@ export class ProductsService {
     await this.validateActiveBrand(existing.brandId ?? undefined);
     await this.validateApprovedVendor(existing.vendorId);
 
-    await this.productsRepository.update(id, {
-      status: ProductStatus.ACTIVE,
-      rejectionNote: null,
-    });
+    await this.productsRepository.approve(id);
     this.securityAudit.log({
       actorUserId,
       action: 'PRODUCT_APPROVE',
@@ -2937,6 +3030,18 @@ export class ProductsService {
     }
   }
 
+  private async getNewArrivalDays() {
+    const days = await this.platformSettings.getNumber(
+      'catalog',
+      'newArrivalDays',
+    );
+    return Number.isFinite(days) && days >= 1 ? Math.floor(days) : 30;
+  }
+
+  private daysAgo(days: number) {
+    return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  }
+
   private getMeta(page: number, limit: number, total: number) {
     const { take } = paginate(page, limit);
     return paginationMeta(page, take, total);
@@ -2980,6 +3085,7 @@ export class ProductsService {
           : null,
         stockQuantity,
         primaryImage: primaryImages.get(product.id) ?? null,
+        publishedAt: product.publishedAt,
         createdAt: product.createdAt,
         updatedAt: product.updatedAt,
       };

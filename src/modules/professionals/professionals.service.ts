@@ -76,6 +76,13 @@ export class ProfessionalsService {
 
     const { categoryIds, ...fields } = dto;
 
+    if (
+      fields.establishedYear !== undefined &&
+      fields.establishedYear > new Date().getFullYear()
+    ) {
+      throw new BadRequestException('establishedYear cannot be in the future');
+    }
+
     if (categoryIds !== undefined) {
       const maxCategories = await this.getMaxCategories();
       if (categoryIds.length > maxCategories) {
@@ -108,6 +115,16 @@ export class ProfessionalsService {
       ...(fields.websiteUrl !== undefined && { websiteUrl: fields.websiteUrl }),
       ...(fields.instagramUrl !== undefined && {
         instagramUrl: fields.instagramUrl,
+      }),
+      ...(fields.contactPhone !== undefined && {
+        contactPhone: fields.contactPhone,
+      }),
+      ...(fields.address !== undefined && { address: fields.address }),
+      ...(fields.establishedYear !== undefined && {
+        establishedYear: fields.establishedYear,
+      }),
+      ...(fields.projectsCompleted !== undefined && {
+        projectsCompleted: fields.projectsCompleted,
       }),
       // Re-derive slug from displayName while still in a pre-approval state.
       // Slug stops changing once the profile is APPROVED.

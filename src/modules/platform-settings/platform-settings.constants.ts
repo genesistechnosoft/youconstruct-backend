@@ -298,6 +298,20 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     isPublic: false,
   },
 
+  {
+    namespace: 'catalog',
+    key: 'newArrivalDays',
+    valueType: PlatformSettingValueType.NUMBER,
+    label: 'New arrival window (days)',
+    description:
+      'A product counts as a new arrival for this many days after it first goes live.',
+    defaultValue: 30,
+    isEditable: true,
+    isPublic: false,
+    min: 1,
+    max: 365,
+  },
+
   // ── PROFESSIONAL ─────────────────────────────────────
   {
     namespace: 'professional',

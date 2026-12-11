@@ -974,31 +974,35 @@ model ProductShippingOverride {
 }
 
 model ProfessionalProfile {
-  id               String                       @id @default(uuid())
-  userId           String                       @unique
-  displayName      String                       @db.VarChar(120)
-  slug             String                       @unique
-  tagline          String?                      @db.VarChar(160)
-  bio              String?                      @db.VarChar(2000)
-  city             String?
-  state            String?
-  pincode          String?
-  latitude         Float?
-  longitude        Float?
-  experienceYears  Int?
-  websiteUrl       String?
-  instagramUrl     String?
-  onboardingStatus ProfessionalOnboardingStatus @default(DRAFT)
-  isApproved       Boolean                      @default(false)
-  submittedAt      DateTime?
-  reviewedAt       DateTime?
-  approvedAt       DateTime?
-  rejectionReason  String?                      @db.VarChar(500)
-  suspendedAt      DateTime?
-  suspensionReason String?                      @db.VarChar(500)
-  createdAt        DateTime                     @default(now())
-  updatedAt        DateTime                     @updatedAt
-  deletedAt        DateTime?
+  id                String                       @id @default(uuid())
+  userId            String                       @unique
+  displayName       String                       @db.VarChar(120)
+  slug              String                       @unique
+  tagline           String?                      @db.VarChar(160)
+  bio               String?                      @db.VarChar(2000)
+  city              String?
+  state             String?
+  pincode           String?
+  latitude          Float?
+  longitude         Float?
+  experienceYears   Int?
+  websiteUrl        String?
+  instagramUrl      String?
+  contactPhone      String?                      @db.VarChar(20)
+  address           String?                      @db.VarChar(300)
+  establishedYear   Int?                         @db.SmallInt
+  projectsCompleted Int?
+  onboardingStatus  ProfessionalOnboardingStatus @default(DRAFT)
+  isApproved        Boolean                      @default(false)
+  submittedAt       DateTime?
+  reviewedAt        DateTime?
+  approvedAt        DateTime?
+  rejectionReason   String?                      @db.VarChar(500)
+  suspendedAt       DateTime?
+  suspensionReason  String?                      @db.VarChar(500)
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+  deletedAt         DateTime?
 
   user       User                          @relation(fields: [userId], references: [id])
   categories ProfessionalProfileCategory[]
@@ -1049,6 +1053,8 @@ model ProfessionalProject {
   budgetRange     BudgetRange?
   completionYear  Int?                      @db.SmallInt
   status          ProfessionalContentStatus @default(DRAFT)
+  isActive        Boolean                   @default(true)
+  sortOrder       Int                       @default(0)
   rejectionReason String?                   @db.VarChar(500)
   removalReason   String?                   @db.VarChar(500)
   submittedAt     DateTime?
@@ -1062,6 +1068,7 @@ model ProfessionalProject {
   professional ProfessionalProfile @relation(fields: [professionalId], references: [id])
 
   @@index([professionalId, status, deletedAt])
+  @@index([professionalId, deletedAt, sortOrder])
   @@index([status, submittedAt])
   @@map("professional_projects")
 }
@@ -1211,26 +1218,29 @@ model Brand {
 }
 
 model Product {
-  id                   String        @id @default(uuid())
-  vendorId             String
-  categoryId           String
-  brandId              String?
-  name                 String
-  slug                 String        @unique
-  description          String
-  shortDescription     String
-  status               ProductStatus @default(DRAFT)
-  isReturnable         Boolean       @default(false)
-  returnWindowDays     Int?
-  tags                 String[]
-  metaTitle            String
-  metaDescription      String
-  rejectionNote        String?
-  catalogDraft         Json?
-  version              Int           @default(1)
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
-  deletedAt            DateTime?
+  id               String        @id @default(uuid())
+  vendorId         String
+  categoryId       String
+  brandId          String?
+  name             String
+  slug             String        @unique
+  description      String
+  shortDescription String
+  status           ProductStatus @default(DRAFT)
+  isReturnable     Boolean       @default(false)
+  returnWindowDays Int?
+  tags             String[]
+  metaTitle        String
+  metaDescription  String
+  rejectionNote    String?
+  catalogDraft     Json?
+  version          Int           @default(1)
+  /// First time the product went live (first admin approval). Never moved by
+  /// unpublish/re-approve or content review. Drives "new arrivals".
+  publishedAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  deletedAt        DateTime?
 
   vendor             VendorProfile            @relation(fields: [vendorId], references: [id])
   category           Category                 @relation(fields: [categoryId], references: [id])
@@ -1245,6 +1255,7 @@ model Product {
   wishlistItems      WishlistItem[]
 
   @@index([status, deletedAt, createdAt])
+  @@index([status, deletedAt, publishedAt])
   @@index([categoryId, status, deletedAt])
   @@index([brandId, status, deletedAt])
   @@index([vendorId, deletedAt])

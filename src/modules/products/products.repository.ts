@@ -71,6 +71,7 @@ const PUBLIC_PRODUCT_LIST_SELECT = {
   shortDescription: true,
   status: true,
   tags: true,
+  publishedAt: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -382,8 +383,10 @@ export interface BrowseProductFilters {
   search?: string;
   minPrice?: number;
   maxPrice?: number;
-  sortBy?: 'createdAt' | 'price';
+  sortBy?: 'createdAt' | 'price' | 'publishedAt';
   sortOrder?: 'asc' | 'desc';
+  /** Only products that first went live at or after this time. */
+  publishedSince?: Date;
   page?: number;
   limit?: number;
   visibleCategoryIds: string[];
@@ -485,6 +488,9 @@ export class ProductsRepository {
       OR: [{ brandId: null }, { brand: { isActive: true, deletedAt: null } }],
       ...(filters.vendorId && { vendorId: filters.vendorId }),
       ...(filters.brandId && { brandId: filters.brandId }),
+      ...(filters.publishedSince && {
+        publishedAt: { gte: filters.publishedSince },
+      }),
       ...(filters.search && {
         name: { contains: filters.search, mode: 'insensitive' },
       }),
@@ -492,9 +498,14 @@ export class ProductsRepository {
     };
 
     const sortOrder = filters.sortOrder ?? 'desc';
-    const orderBy: Prisma.ProductOrderByWithRelationInput[] = [
-      { createdAt: sortOrder },
-    ];
+    const orderBy: Prisma.ProductOrderByWithRelationInput[] =
+      filters.sortBy === 'publishedAt'
+        ? [
+            { publishedAt: { sort: sortOrder, nulls: 'last' } },
+            { createdAt: sortOrder },
+            { id: sortOrder },
+          ]
+        : [{ createdAt: sortOrder }];
 
     if (filters.sortBy === 'price') {
       // Relation aggregate orderBy only supports _count; price sort uses
@@ -753,6 +764,32 @@ export class ProductsRepository {
         data: { ...data, version: { increment: 1 } },
         select: PRODUCT_REVIEW_SELECT,
       });
+    } catch (error) {
+      this.handlePrismaError(error);
+    }
+  }
+
+  /**
+   * Approves a pending product. publishedAt is stamped only on the first
+   * approval, so re-approvals never make a product "new" again.
+   */
+  async approve(id: string) {
+    try {
+      await this.prisma.$transaction([
+        this.prisma.product.update({
+          where: { id },
+          data: {
+            status: ProductStatus.ACTIVE,
+            rejectionNote: null,
+            version: { increment: 1 },
+          },
+          select: { id: true },
+        }),
+        this.prisma.product.updateMany({
+          where: { id, publishedAt: null },
+          data: { publishedAt: new Date() },
+        }),
+      ]);
     } catch (error) {
       this.handlePrismaError(error);
     }

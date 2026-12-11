@@ -11,7 +11,11 @@ import {
   DiscoverProjectsDto,
 } from './dto/discovery-query.dto';
 
-/** Public-safe professional profile select — NO PII (no phone/email/userId) */
+/**
+ * Public-safe professional profile select — no account PII (no user phone/email/userId).
+ * contactPhone and address are business contact details the professional
+ * chose to publish, not the login phone.
+ */
 const PUBLIC_PROFILE_SELECT = {
   id: true,
   displayName: true,
@@ -23,6 +27,10 @@ const PUBLIC_PROFILE_SELECT = {
   experienceYears: true,
   websiteUrl: true,
   instagramUrl: true,
+  contactPhone: true,
+  address: true,
+  establishedYear: true,
+  projectsCompleted: true,
   approvedAt: true,
   categories: {
     select: {
@@ -106,6 +114,7 @@ export class ProfessionalDiscoveryRepository {
     const where: Prisma.ProfessionalProjectWhereInput = {
       professionalId,
       status: ProfessionalContentStatus.APPROVED,
+      isActive: true,
       deletedAt: null,
     };
 
@@ -113,7 +122,7 @@ export class ProfessionalDiscoveryRepository {
       this.prisma.professionalProject.findMany({
         where,
         select: PUBLIC_PROJECT_SELECT,
-        orderBy: { approvedAt: 'desc' },
+        orderBy: [{ sortOrder: 'asc' }, { approvedAt: 'desc' }],
         skip,
         take,
       }),
