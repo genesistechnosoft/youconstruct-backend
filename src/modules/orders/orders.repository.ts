@@ -75,7 +75,6 @@ const ORDER_CUSTOMER_SELECT = {
   name: true,
   email: true,
   phone: true,
-  avatarUrl: true,
 } as const;
 
 const ORDER_COUPON_SELECT = {

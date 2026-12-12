@@ -291,6 +291,8 @@ enum MediaEntityType {
   HOMEPAGE_BANNER
   RETURN_REQUEST
   REEL
+  /// User profile photo (MediaContext.PROFILE_PHOTO). Uploaded, or imported from Google later.
+  USER
 }
 
 enum MediaContext {
@@ -442,7 +444,6 @@ model User {
   platformRole    PlatformRole @default(CUSTOMER)
   provider        AuthProvider @default(EMAIL)
   googleId        String?      @unique
-  avatarUrl       String?
   isEmailVerified Boolean      @default(false)
   isPhoneVerified Boolean      @default(false)
   isActive        Boolean      @default(true)

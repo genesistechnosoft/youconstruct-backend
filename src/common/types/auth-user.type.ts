@@ -28,6 +28,8 @@ export type AuthSession = {
     email: string | null;
     phone: string | null;
     platformRole: PlatformRole;
+    /** Profile photo URL from media_links (USER / PROFILE_PHOTO), or null. */
+    avatarUrl: string | null;
     /** False for accounts created through OTP until a password is set. */
     hasPassword: boolean;
   };

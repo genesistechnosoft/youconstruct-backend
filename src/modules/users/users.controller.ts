@@ -8,8 +8,19 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { PlatformRole, Roles } from '../../common/decorators/roles.decorator';
 import { CreateAddressDto } from './dto/create-address.dto';
@@ -41,6 +52,32 @@ export class UsersController {
     @Body() dto: UpdateUserDto,
   ) {
     return this.usersService.updateMe(user.userId, dto);
+  }
+
+  @Post('me/profile-photo')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({ summary: 'Upload or replace my profile photo (customer)' })
+  uploadProfilePhoto(
+    @CurrentUser() user: { userId: string },
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.usersService.uploadProfilePhoto(user.userId, file);
+  }
+
+  @Delete('me/profile-photo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Remove my profile photo (customer)' })
+  removeProfilePhoto(@CurrentUser() user: { userId: string }) {
+    return this.usersService.removeProfilePhoto(user.userId);
   }
 
   @Get('me/addresses')

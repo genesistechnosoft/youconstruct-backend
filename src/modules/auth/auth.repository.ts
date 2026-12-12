@@ -103,7 +103,6 @@ export class AuthRepository {
         provider: true,
         isEmailVerified: true,
         isPhoneVerified: true,
-        avatarUrl: true,
         fcmToken: true,
         updatedAt: true,
       },
@@ -134,7 +133,6 @@ export class AuthRepository {
     platformRole?: PlatformRole;
     provider?: string;
     googleId?: string;
-    avatarUrl?: string;
     isEmailVerified?: boolean;
     isPhoneVerified?: boolean;
   }) {

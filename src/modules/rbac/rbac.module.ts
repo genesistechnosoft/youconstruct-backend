@@ -1,5 +1,6 @@
 import { Global, Module, forwardRef } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { MediaModule } from '../media/media.module';
 import {
   AdminRolesController,
   PermissionsCatalogController,
@@ -18,7 +19,7 @@ import {
 
 @Global()
 @Module({
-  imports: [forwardRef(() => AuthModule)],
+  imports: [forwardRef(() => AuthModule), forwardRef(() => MediaModule)],
   controllers: [
     VendorRolesController,
     AdminRolesController,

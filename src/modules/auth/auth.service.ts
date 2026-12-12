@@ -651,9 +651,14 @@ export class AuthService {
       name: dto.name,
       email: dto.email,
       googleId: dto.googleId,
-      avatarUrl: dto.avatarUrl,
       provider: 'GOOGLE',
     });
+
+    // TODO: Google sign-in (later): when dto.avatarUrl is set, queue a job that
+    // downloads it and saves it as the user's profile photo (media_links,
+    // entityType USER, context PROFILE_PHOTO). Only on account creation or
+    // first link when the user has no photo, so an uploaded or removed photo
+    // is never overwritten. users.avatarUrl no longer exists.
 
     return this.generateTokens(user.id, user.platformRole);
   }

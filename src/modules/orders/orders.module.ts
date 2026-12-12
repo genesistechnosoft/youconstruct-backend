@@ -22,9 +22,11 @@ import { OrdersService } from './orders.service';
 import { ShippingQuoteService } from './shipping-quote.service';
 import { VendorDeliveriesController } from './vendor-deliveries.controller';
 import { VendorOrdersController } from './vendor-orders.controller';
+import { MediaModule } from '../media/media.module';
 
 @Module({
   imports: [
+    forwardRef(() => MediaModule),
     forwardRef(() => PaymentsModule),
     PlatformSettingsModule,
     StorageModule,

@@ -61,6 +61,7 @@ import {
   customerCancelState,
 } from './order-status.util';
 import { CategoriesService } from '../categories/categories.service';
+import { MediaService } from '../media/media.service';
 import { OrdersRepository } from './orders.repository';
 import {
   ShippingQuoteService,
@@ -85,6 +86,7 @@ export class OrdersService {
     private readonly cancelRefundService: CancelRefundService,
     private readonly couponsService: CouponsService,
     private readonly categoriesService: CategoriesService,
+    private readonly mediaService: MediaService,
   ) {}
 
   async checkout(userId: string, dto: CheckoutDto) {
@@ -660,11 +662,11 @@ export class OrdersService {
       },
     );
 
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Vendor orders fetched successfully',
       data: items.map((so) => this.serializeSubOrder(so, 'vendor')),
       meta: paginationMeta(page, limit, total),
-    };
+    });
   }
 
   async getVendorSubOrder(vendorId: string, subOrderId: string) {
@@ -675,10 +677,10 @@ export class OrdersService {
     if (!so) {
       throw new NotFoundException('Order not found');
     }
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Vendor order fetched successfully',
       data: this.serializeSubOrder(so, 'vendor'),
-    };
+    });
   }
 
   async updateVendorSubOrderStatus(
@@ -730,13 +732,13 @@ export class OrdersService {
       vendorId,
     );
 
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Sub-order status updated',
       data: {
         subOrder: this.serializeSubOrder(refreshed!, 'vendor'),
         order: this.serializeOrder(order, 'vendor', vendorId),
       },
-    };
+    });
   }
 
   async listAdminOrders(query: ListOrdersQueryDto) {
@@ -751,11 +753,11 @@ export class OrdersService {
       to: query.to ? new Date(query.to) : undefined,
     });
 
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Orders fetched successfully',
       data: items.map((o) => this.serializeOrder(o, 'admin')),
       meta: paginationMeta(page, limit, total),
-    };
+    });
   }
 
   async getAdminOrder(orderId: string) {
@@ -763,10 +765,10 @@ export class OrdersService {
     if (!order) {
       throw new NotFoundException('Order not found');
     }
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Order fetched successfully',
       data: this.serializeOrder(order, 'admin'),
-    };
+    });
   }
 
   async listAdminSubOrders(query: ListSubOrdersQueryDto) {
@@ -783,11 +785,11 @@ export class OrdersService {
       to: query.to ? new Date(query.to) : undefined,
     });
 
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Sub-orders fetched successfully',
       data: items.map((so) => this.serializeSubOrder(so, 'admin')),
       meta: paginationMeta(page, limit, total),
-    };
+    });
   }
 
   async adminUpdateSubOrderStatus(
@@ -809,12 +811,14 @@ export class OrdersService {
     }
 
     if (dto.status === SubOrderStatus.REFUNDED) {
-      return this.cancelRefundService.adminRefundOrder({
-        orderId: so.order.id,
-        actorUserId: adminUserId,
-        note: dto.note,
-        subOrderId,
-      });
+      return this.mediaService.attachCustomerAvatars(
+        await this.cancelRefundService.adminRefundOrder({
+          orderId: so.order.id,
+          actorUserId: adminUserId,
+          note: dto.note,
+          subOrderId,
+        }),
+      );
     }
 
     if (!isAdminTransitionAllowed(so.status, dto.status)) {
@@ -849,22 +853,24 @@ export class OrdersService {
     }
     const refreshed = await this.ordersRepository.findSubOrderById(subOrderId);
 
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Sub-order status updated',
       data: {
         subOrder: this.serializeSubOrder(refreshed!, 'admin'),
         order: this.serializeOrder(order, 'admin'),
       },
-    };
+    });
   }
 
   async adminRefund(orderId: string, adminUserId: string, dto: AdminRefundDto) {
-    return this.cancelRefundService.adminRefundOrder({
-      orderId,
-      actorUserId: adminUserId,
-      note: dto.note,
-      subOrderId: dto.subOrderId,
-    });
+    return this.mediaService.attachCustomerAvatars(
+      await this.cancelRefundService.adminRefundOrder({
+        orderId,
+        actorUserId: adminUserId,
+        note: dto.note,
+        subOrderId: dto.subOrderId,
+      }),
+    );
   }
 
   async cancelCustomerSubOrder(
@@ -873,14 +879,16 @@ export class OrdersService {
     subOrderId: string,
     reason?: string,
   ) {
-    return this.cancelRefundService.cancelSubOrder({
-      subOrderId,
-      orderId,
-      actorUserId: userId,
-      actorRole: PlatformRole.CUSTOMER,
-      audience: 'customer',
-      reason: reason?.trim() || 'Cancelled by customer',
-    });
+    return this.mediaService.attachCustomerAvatars(
+      await this.cancelRefundService.cancelSubOrder({
+        subOrderId,
+        orderId,
+        actorUserId: userId,
+        actorRole: PlatformRole.CUSTOMER,
+        audience: 'customer',
+        reason: reason?.trim() || 'Cancelled by customer',
+      }),
+    );
   }
 
   async cancelVendorSubOrder(
@@ -889,14 +897,16 @@ export class OrdersService {
     subOrderId: string,
     reason: string,
   ) {
-    return this.cancelRefundService.cancelSubOrder({
-      subOrderId,
-      vendorId,
-      actorUserId: userId,
-      actorRole: PlatformRole.VENDOR,
-      audience: 'vendor',
-      reason,
-    });
+    return this.mediaService.attachCustomerAvatars(
+      await this.cancelRefundService.cancelSubOrder({
+        subOrderId,
+        vendorId,
+        actorUserId: userId,
+        actorRole: PlatformRole.VENDOR,
+        audience: 'vendor',
+        reason,
+      }),
+    );
   }
 
   async cancelAdminSubOrder(
@@ -904,13 +914,15 @@ export class OrdersService {
     subOrderId: string,
     reason: string,
   ) {
-    return this.cancelRefundService.cancelSubOrder({
-      subOrderId,
-      actorUserId: adminUserId,
-      actorRole: PlatformRole.ADMIN,
-      audience: 'admin',
-      reason,
-    });
+    return this.mediaService.attachCustomerAvatars(
+      await this.cancelRefundService.cancelSubOrder({
+        subOrderId,
+        actorUserId: adminUserId,
+        actorRole: PlatformRole.ADMIN,
+        audience: 'admin',
+        reason,
+      }),
+    );
   }
 
   async captureOnlinePayment(input: {
@@ -958,7 +970,7 @@ export class OrdersService {
       });
     }
 
-    return {
+    return this.mediaService.attachCustomerAvatars({
       alreadyPaid: result.alreadyPaid,
       order: refreshed
         ? this.serializeOrder(
@@ -966,7 +978,7 @@ export class OrdersService {
             input.expectedUserId ? 'customer' : 'admin',
           )
         : null,
-    };
+    });
   }
 
   async handlePaymentTimeout(orderId: string) {
@@ -1289,14 +1301,14 @@ export class OrdersService {
       name: string;
       email: string | null;
       phone: string | null;
-      avatarUrl: string | null;
     };
     return {
       id: u.id,
       name: u.name,
       email: u.email ?? null,
       phone: u.phone ?? null,
-      avatarUrl: u.avatarUrl ?? null,
+      // Filled from media_links by MediaService.attachCustomerAvatars.
+      avatarUrl: null,
     };
   }
 

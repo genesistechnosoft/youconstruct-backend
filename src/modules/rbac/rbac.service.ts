@@ -2,12 +2,15 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
   UnauthorizedException,
+  forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MediaService } from '../media/media.service';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -45,6 +48,8 @@ export class RbacService {
     private readonly rbacRepository: RbacRepository,
     private readonly securityAudit: SecurityAuditService,
     private readonly config: ConfigService,
+    @Inject(forwardRef(() => MediaService))
+    private readonly mediaService: MediaService,
   ) {}
 
   async buildAuthSession(
@@ -58,7 +63,10 @@ export class RbacService {
 
     const { context: activeContext, accessRevoked } =
       await this.resolveMembershipState(user.id, user.platformRole);
-    const hasPassword = await this.rbacRepository.hasPassword(user.id);
+    const [hasPassword, avatarUrl] = await Promise.all([
+      this.rbacRepository.hasPassword(user.id),
+      this.mediaService.getUserAvatarUrl(user.id),
+    ]);
 
     const sessionContext = activeContext
       ? {
@@ -90,6 +98,7 @@ export class RbacService {
         email: user.email,
         phone: user.phone,
         platformRole: user.platformRole,
+        avatarUrl,
         hasPassword,
       },
       activeContext: sessionContext,

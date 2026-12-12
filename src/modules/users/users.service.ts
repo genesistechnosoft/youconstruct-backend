@@ -1,19 +1,22 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { MediaService } from '../media/media.service';
 import { UsersRepository } from './users.repository';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly usersRepository: UsersRepository) {}
+  constructor(
+    private readonly usersRepository: UsersRepository,
+    private readonly mediaService: MediaService,
+  ) {}
 
   async getMe(userId: string) {
     const user = await this.usersRepository.findById(userId);
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    const hasPassword = await this.usersRepository.hasPassword(userId);
     return {
       message: 'Profile fetched successfully',
-      data: { ...user, hasPassword },
+      data: await this.withProfileExtras(user),
     };
   }
 
@@ -28,11 +31,49 @@ export class UsersService {
       ...(dto.fcmToken !== undefined && { fcmToken: dto.fcmToken }),
     });
 
-    const hasPassword = await this.usersRepository.hasPassword(userId);
     return {
       message: 'Profile updated successfully',
-      data: { ...updatedUser, hasPassword },
+      data: await this.withProfileExtras(updatedUser),
     };
+  }
+
+  /** Upload or replace the signed-in customer's profile photo. */
+  async uploadProfilePhoto(
+    userId: string,
+    file: Express.Multer.File | undefined,
+  ) {
+    const user = await this.usersRepository.findById(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    await this.mediaService.uploadUserProfilePhoto(userId, file);
+    return {
+      message: 'Profile photo uploaded successfully',
+      data: { avatarUrl: await this.mediaService.getUserAvatarUrl(userId) },
+    };
+  }
+
+  async removeProfilePhoto(userId: string) {
+    const user = await this.usersRepository.findById(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    await this.mediaService.removeUserProfilePhoto(userId);
+    return {
+      message: 'Profile photo removed successfully',
+      data: { avatarUrl: null },
+    };
+  }
+
+  /** hasPassword and avatarUrl are derived; neither is a users column. */
+  private async withProfileExtras<T extends { id: string }>(user: T) {
+    const [hasPassword, avatarUrl] = await Promise.all([
+      this.usersRepository.hasPassword(user.id),
+      this.mediaService.getUserAvatarUrl(user.id),
+    ]);
+    return { ...user, avatarUrl, hasPassword };
   }
 
   async getAddresses(userId: string) {

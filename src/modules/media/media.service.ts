@@ -539,6 +539,141 @@ export class MediaService {
   }
 
   /**
+   * Upload a user's own profile photo (avatar), replacing any existing one.
+   * Owned by the USER and linked to entity USER with context PROFILE_PHOTO.
+   * PUBLIC, because vendors and admins see it on order and return cards.
+   */
+  async uploadUserProfilePhoto(
+    userId: string,
+    file: Express.Multer.File | undefined,
+  ) {
+    const owner: MediaOwner = {
+      ownerType: MediaOwnerType.USER,
+      ownerId: userId,
+    };
+    const previousLinks = await this.mediaRepository.findLinks(
+      MediaEntityType.USER,
+      userId,
+      MediaContext.PROFILE_PHOTO,
+    );
+
+    const media = await this.uploadMedia({
+      userId,
+      owner,
+      file,
+      accessLevel: MediaAccessLevel.PUBLIC,
+      keyPrefix: `users/${userId}/profile`,
+      allowedFileTypes: [MediaFileType.IMAGE],
+    });
+
+    await this.setEntityMediaContext(
+      owner,
+      MediaEntityType.USER,
+      userId,
+      MediaContext.PROFILE_PHOTO,
+      media.id,
+    );
+    await this.softDeleteUnlinkedMedia(
+      previousLinks.map((link) => link.mediaId),
+    );
+
+    return this.withUrls(media);
+  }
+
+  async removeUserProfilePhoto(userId: string) {
+    await this.clearEntityMediaContextAndDelete(
+      MediaEntityType.USER,
+      userId,
+      MediaContext.PROFILE_PHOTO,
+    );
+  }
+
+  /**
+   * avatarUrl per user id (null when the user has no photo). One query.
+   * Includes photos still being processed so a new upload shows at once:
+   * the optimized image once ready, the original until then.
+   */
+  async getUserAvatarUrls(userIds: string[]) {
+    const uniqueIds = [...new Set(userIds)];
+    const result = new Map<string, string | null>();
+    for (const id of uniqueIds) {
+      result.set(id, null);
+    }
+    if (uniqueIds.length === 0) {
+      return result;
+    }
+
+    const links = await this.mediaRepository.findLinksByEntityIds(
+      MediaEntityType.USER,
+      uniqueIds,
+      MediaContext.PROFILE_PHOTO,
+      false,
+    );
+    for (const link of links) {
+      if (result.get(link.entityId)) {
+        continue;
+      }
+      const key = link.media.optimizedKey ?? link.media.originalKey;
+      result.set(
+        link.entityId,
+        await this.storageService.getUrl(key, link.media.accessLevel),
+      );
+    }
+    return result;
+  }
+
+  async getUserAvatarUrl(userId: string) {
+    const map = await this.getUserAvatarUrls([userId]);
+    return map.get(userId) ?? null;
+  }
+
+  /**
+   * Fill `customer.avatarUrl` on every `{ customer: { id, avatarUrl } }` card
+   * inside a serialized response (any depth, arrays included) with a single
+   * lookup. Used by order and return responses for vendors and admins.
+   */
+  async attachCustomerAvatars<T>(payload: T): Promise<T> {
+    const cards: { id: string; avatarUrl: string | null }[] = [];
+    const seen = new Set<unknown>();
+
+    const visit = (value: unknown) => {
+      if (!value || typeof value !== 'object' || seen.has(value)) {
+        return;
+      }
+      seen.add(value);
+      if (Array.isArray(value)) {
+        value.forEach(visit);
+        return;
+      }
+      if (value instanceof Date) {
+        return;
+      }
+      const record = value as Record<string, unknown>;
+      const customer = record.customer;
+      if (
+        customer &&
+        typeof customer === 'object' &&
+        typeof (customer as { id?: unknown }).id === 'string' &&
+        'avatarUrl' in customer
+      ) {
+        cards.push(customer as { id: string; avatarUrl: string | null });
+      }
+      Object.values(record).forEach(visit);
+    };
+    visit(payload);
+
+    if (cards.length === 0) {
+      return payload;
+    }
+
+    const urls = await this.getUserAvatarUrls(cards.map((card) => card.id));
+    for (const card of cards) {
+      card.avatarUrl = urls.get(card.id) ?? null;
+    }
+    return payload;
+  }
+
+  /**
    * Upload a photo and link it to a professional project.
    * Requires the professional profile to be approved.
    */

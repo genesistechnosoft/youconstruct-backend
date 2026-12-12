@@ -11,6 +11,7 @@ import {
   ReturnStatus,
 } from '../../../generated/prisma/client.js';
 import { COMMERCE_OTP_PURPOSES } from '../../common/otp/commerce-otp.constants';
+import { MediaService } from '../media/media.service';
 import { CommerceOtpService } from '../../common/otp/commerce-otp.service';
 import { DOMAIN_ERROR_CODES } from '../../common/errors/domain-error-code';
 import { domainBadRequest } from '../../common/errors/domain-exception';
@@ -44,6 +45,7 @@ export class ReturnsService {
     private readonly notifications: NotificationEmitterService,
     @Inject(forwardRef(() => RazorpayClient))
     private readonly razorpayClient: RazorpayClient,
+    private readonly mediaService: MediaService,
   ) {}
 
   async listCustomer(userId: string) {
@@ -56,18 +58,18 @@ export class ReturnsService {
 
   async listVendor(vendorId: string) {
     const items = await this.returnsRepository.listForVendor(vendorId);
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Returns fetched successfully',
       data: items.map((item) => this.serialize(item, 'vendor', 'list')),
-    };
+    });
   }
 
   async listAdmin() {
     const items = await this.returnsRepository.listForAdmin();
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Returns fetched successfully',
       data: items.map((item) => this.serialize(item, 'admin', 'list')),
-    };
+    });
   }
 
   async getOne(id: string, scope?: { userId?: string; vendorId?: string }) {
@@ -86,10 +88,10 @@ export class ReturnsService {
       : scope?.vendorId
         ? 'vendor'
         : 'admin';
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Return request fetched successfully',
       data: this.serialize(request, audience, 'detail'),
-    };
+    });
   }
 
   async createCustomer(
@@ -221,10 +223,10 @@ export class ReturnsService {
       body: 'Your return request was approved',
       data: { returnRequestId: id },
     });
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Return approved',
       data: this.serialize(updated, 'vendor', 'detail'),
-    };
+    });
   }
 
   async rejectVendor(
@@ -249,10 +251,10 @@ export class ReturnsService {
       body: dto.note ?? 'Your return request was rejected',
       data: { returnRequestId: id },
     });
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Return rejected',
       data: this.serialize(updated, 'vendor', 'detail'),
-    };
+    });
   }
 
   async adminOverride(
@@ -289,10 +291,10 @@ export class ReturnsService {
       body: dto.reason,
       data: { returnRequestId: id },
     });
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Return updated',
       data: this.serialize(updated, 'admin', 'detail'),
-    };
+    });
   }
 
   async sendReceiptOtp(vendorId: string, id: string) {
@@ -359,14 +361,14 @@ export class ReturnsService {
     });
 
     const audience: ReturnAudience = options.admin ? 'admin' : 'vendor';
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Return received',
       data: this.serialize(
         await this.returnsRepository.findById(id),
         audience,
         'detail',
       ),
-    };
+    });
   }
 
   async retryOnlineRefund(
@@ -380,14 +382,14 @@ export class ReturnsService {
       ReturnStatus.COMPLETED,
     ]);
     await this.attemptOnlineRefund(request, actorUserId);
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Online refund attempted',
       data: this.serialize(
         await this.returnsRepository.findById(id),
         audience,
         'detail',
       ),
-    };
+    });
   }
 
   async sendOfflineRefundOtp(vendorId: string, id: string) {
@@ -414,10 +416,10 @@ export class ReturnsService {
       : await this.requireExisting(id);
     const audience: ReturnAudience = options.admin ? 'admin' : 'vendor';
     if (request.offlineRefundConfirmedAt) {
-      return {
+      return this.mediaService.attachCustomerAvatars({
         message: 'Offline refund already confirmed',
         data: this.serialize(request, audience, 'detail'),
-      };
+      });
     }
     if (options.admin) {
       if (!dto.reason?.trim()) {
@@ -461,10 +463,10 @@ export class ReturnsService {
       data: { returnRequestId: id },
     });
 
-    return {
+    return this.mediaService.attachCustomerAvatars({
       message: 'Offline refund confirmed',
       data: this.serialize(updated, audience, 'detail'),
-    };
+    });
   }
 
   private async attemptOnlineRefund(
@@ -873,7 +875,8 @@ export class ReturnsService {
       id: user.id,
       name: user.name,
       phone: user.phone,
-      avatarUrl: user.avatarUrl,
+      // Filled from media_links by MediaService.attachCustomerAvatars.
+      avatarUrl: null,
     };
     if (mode === 'detail') {
       card.email = user.email;

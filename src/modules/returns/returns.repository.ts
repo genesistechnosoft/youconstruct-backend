@@ -23,7 +23,6 @@ const RETURN_CUSTOMER_SELECT = {
   name: true,
   email: true,
   phone: true,
-  avatarUrl: true,
 } as const;
 
 const RETURN_VENDOR_SELECT = {
