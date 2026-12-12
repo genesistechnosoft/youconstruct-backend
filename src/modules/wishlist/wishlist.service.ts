@@ -4,11 +4,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { MediaEntityType } from '../../../generated/prisma/client.js';
+import {
+  MediaEntityType,
+  ProductStatus,
+} from '../../../generated/prisma/client.js';
 import { formatMoney } from '../../common/utils/money.util';
 import { MediaService } from '../media/media.service';
 import { AddWishlistItemDto } from './dto/add-wishlist-item.dto';
-import { WishlistRepository } from './wishlist.repository';
+import { WishlistItemRecord, WishlistRepository } from './wishlist.repository';
 
 @Injectable()
 export class WishlistService {
@@ -19,31 +22,7 @@ export class WishlistService {
 
   async getWishlist(userId: string) {
     const items = await this.wishlistRepository.findAllByUser(userId);
-    const productIds = [...new Set(items.map((i) => i.productId))];
-    const primaryImages = await this.mediaService.getPrimaryImagesForEntities(
-      MediaEntityType.PRODUCT,
-      productIds,
-    );
-
-    const data = items.map((item) => ({
-      id: item.id,
-      createdAt: item.createdAt,
-      product: {
-        id: item.product.id,
-        name: item.product.name,
-        slug: item.product.slug,
-        status: item.product.status,
-        primaryImage: primaryImages.get(item.product.id) ?? null,
-      },
-      variant: item.variant
-        ? {
-            id: item.variant.id,
-            name: item.variant.name ?? item.product.name,
-            sku: item.variant.sku,
-            sellingPrice: formatMoney(item.variant.sellingPrice),
-          }
-        : null,
-    }));
+    const data = await this.toViews(items);
 
     return { message: 'Wishlist fetched successfully', data };
   }
@@ -76,10 +55,8 @@ export class WishlistService {
       dto.variantId ?? null,
     );
     if (existing) {
-      return {
-        message: 'Item already in wishlist',
-        data: this.mapItem(existing),
-      };
+      const [view] = await this.toViews([existing]);
+      return { message: 'Item already in wishlist', data: view };
     }
 
     const item = await this.wishlistRepository.create({
@@ -88,7 +65,8 @@ export class WishlistService {
       variantId: dto.variantId ?? null,
     });
 
-    return { message: 'Item added to wishlist', data: this.mapItem(item) };
+    const [view] = await this.toViews([item]);
+    return { message: 'Item added to wishlist', data: view };
   }
 
   async removeItem(userId: string, id: string) {
@@ -104,34 +82,75 @@ export class WishlistService {
     return { message: 'Item removed from wishlist', data: null };
   }
 
-  private mapItem(item: {
-    id: string;
-    createdAt: Date;
-    product: { id: string; name: string; slug: string; status: string };
-    variant: {
-      id: string;
-      name: string | null;
-      sku: string;
-      sellingPrice: Parameters<typeof formatMoney>[0];
-    } | null;
-  }) {
-    return {
-      id: item.id,
-      createdAt: item.createdAt,
-      product: {
-        id: item.product.id,
-        name: item.product.name,
-        slug: item.product.slug,
-        status: item.product.status,
-      },
-      variant: item.variant
-        ? {
-            id: item.variant.id,
-            name: item.variant.name ?? item.product.name,
-            sku: item.variant.sku,
-            sellingPrice: formatMoney(item.variant.sellingPrice),
-          }
-        : null,
-    };
+  private async toViews(items: WishlistItemRecord[]) {
+    const [productImages, variantImages] = await Promise.all([
+      this.mediaService.getPrimaryImagesForEntities(MediaEntityType.PRODUCT, [
+        ...new Set(items.map((item) => item.productId)),
+      ]),
+      this.mediaService.getPrimaryImagesForEntities(
+        MediaEntityType.PRODUCT_VARIANT,
+        items.flatMap((item) => (item.variantId ? [item.variantId] : [])),
+      ),
+    ]);
+
+    return items.map((item) => {
+      const { product, variant } = item;
+      const {
+        variants: [cheapest],
+        vendor,
+      } = product;
+      const isProductAvailable =
+        product.status === ProductStatus.ACTIVE &&
+        !product.deletedAt &&
+        vendor.isApproved &&
+        !vendor.deletedAt;
+      const productImage = productImages.get(product.id) ?? null;
+
+      return {
+        id: item.id,
+        createdAt: item.createdAt,
+        product: {
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          status: product.status,
+          shortDescription: product.shortDescription,
+          category: product.category,
+          brand: product.brand,
+          vendor: {
+            id: vendor.id,
+            businessName: vendor.businessName,
+            slug: vendor.slug,
+          },
+          variantCount: product._count.variants,
+          displayPrice: cheapest ? formatMoney(cheapest.sellingPrice) : null,
+          unit: cheapest?.primaryUnit ?? null,
+          stockQuantity: this.toStockQuantity(cheapest?.inventory),
+          isAvailable: isProductAvailable && Boolean(cheapest),
+          primaryImage: productImage,
+        },
+        variant: variant
+          ? {
+              id: variant.id,
+              name: variant.name ?? product.name,
+              sku: variant.sku,
+              price: formatMoney(variant.price),
+              sellingPrice: formatMoney(variant.sellingPrice),
+              unit: variant.primaryUnit,
+              stockQuantity: this.toStockQuantity(variant.inventory),
+              isAvailable:
+                isProductAvailable && variant.isActive && !variant.deletedAt,
+              primaryImage: variantImages.get(variant.id) ?? productImage,
+            }
+          : null,
+      };
+    });
+  }
+
+  private toStockQuantity(
+    inventory?: { quantity: number; allowBackorder: boolean } | null,
+  ) {
+    const quantity = inventory?.quantity ?? 0;
+    return quantity <= 0 && !inventory?.allowBackorder ? 0 : quantity;
   }
 }

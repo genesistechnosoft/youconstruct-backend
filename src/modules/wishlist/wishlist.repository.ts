@@ -6,6 +6,24 @@ import {
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service';
 
+const UNIT_SELECT = {
+  id: true,
+  name: true,
+  symbol: true,
+} as const;
+
+const VARIANT_SELECT = {
+  id: true,
+  name: true,
+  sku: true,
+  price: true,
+  sellingPrice: true,
+  isActive: true,
+  deletedAt: true,
+  primaryUnit: { select: UNIT_SELECT },
+  inventory: { select: { quantity: true, allowBackorder: true } },
+} as const;
+
 const WISHLIST_ITEM_SELECT = {
   id: true,
   userId: true,
@@ -17,21 +35,44 @@ const WISHLIST_ITEM_SELECT = {
       id: true,
       name: true,
       slug: true,
+      shortDescription: true,
       status: true,
       deletedAt: true,
+      category: { select: { id: true, name: true, slug: true } },
+      brand: { select: { id: true, name: true, slug: true } },
+      vendor: {
+        select: {
+          id: true,
+          businessName: true,
+          slug: true,
+          isApproved: true,
+          deletedAt: true,
+        },
+      },
+      // Cheapest first, same ordering as the public browse cards.
+      variants: {
+        where: { isActive: true, deletedAt: null },
+        orderBy: [
+          { sellingPrice: Prisma.SortOrder.asc },
+          { isDefault: Prisma.SortOrder.desc },
+          { createdAt: Prisma.SortOrder.asc },
+        ],
+        take: 1,
+        select: VARIANT_SELECT,
+      },
+      _count: {
+        select: {
+          variants: { where: { isActive: true, deletedAt: null } },
+        },
+      },
     },
   },
-  variant: {
-    select: {
-      id: true,
-      name: true,
-      sku: true,
-      sellingPrice: true,
-      isActive: true,
-      deletedAt: true,
-    },
-  },
-} as const;
+  variant: { select: VARIANT_SELECT },
+} satisfies Prisma.WishlistItemSelect;
+
+export type WishlistItemRecord = Prisma.WishlistItemGetPayload<{
+  select: typeof WISHLIST_ITEM_SELECT;
+}>;
 
 @Injectable()
 export class WishlistRepository {
