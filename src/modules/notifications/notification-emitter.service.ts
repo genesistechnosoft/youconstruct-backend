@@ -74,6 +74,7 @@ const PROFESSIONAL_EVENTS = new Set<NotificationEventType>([
   NotificationEventType.PROJECT_APPROVED,
   NotificationEventType.PROJECT_REJECTED,
   NotificationEventType.PROJECT_REMOVED,
+  NotificationEventType.ENQUIRY_RECEIVED,
 ]);
 
 const REEL_EVENTS = new Set<NotificationEventType>([

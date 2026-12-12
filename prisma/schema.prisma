@@ -108,6 +108,12 @@ enum ProfessionalContentStatus {
   REMOVED
 }
 
+enum EnquiryStatus {
+  NEW
+  CONTACTED
+  CLOSED
+}
+
 enum BudgetRange {
   UNDER_5_LAKH
   LAKH_5_TO_10
@@ -379,6 +385,7 @@ enum NotificationEventType {
   REEL_APPROVED
   REEL_REJECTED
   REEL_REMOVED
+  ENQUIRY_RECEIVED
 }
 
 enum NotificationDeliveryStatus {
@@ -450,6 +457,7 @@ model User {
   deletedAt       DateTime?
 
   addresses               Address[]
+  professionalEnquiries   ProfessionalEnquiry[]
   refreshTokens           RefreshToken[]
   otpVerifications        OtpVerification[]
   kycDocuments            KycDocument[]
@@ -1025,6 +1033,7 @@ model ProfessionalProfile {
   categories ProfessionalProfileCategory[]
   projects   ProfessionalProject[]
   reels      Reel[]
+  enquiries  ProfessionalEnquiry[]
 
   @@index([onboardingStatus, createdAt])
   @@index([isApproved, deletedAt, approvedAt])
@@ -1090,6 +1099,36 @@ model ProfessionalProject {
   @@index([professionalId, deletedAt, sortOrder])
   @@index([status, submittedAt])
   @@map("professional_projects")
+}
+
+/// One-way lead from a customer to a professional. Contact fields are a snapshot
+/// taken when sent. A partial unique index (see migration) allows only one NEW
+/// enquiry per customer per professional.
+model ProfessionalEnquiry {
+  id             String        @id @default(uuid())
+  professionalId String
+  customerId     String
+  name           String
+  email          String?
+  phone          String        @db.VarChar(20)
+  city           String?       @db.VarChar(100)
+  budgetRange    BudgetRange?
+  message        String        @db.VarChar(1000)
+  status         EnquiryStatus @default(NEW)
+  contactedAt    DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  professional ProfessionalProfile @relation(fields: [professionalId], references: [id])
+  customer     User                @relation(fields: [customerId], references: [id])
+
+  @@index([professionalId, deletedAt, createdAt])
+  @@index([professionalId, status, deletedAt, createdAt])
+  @@index([customerId, deletedAt, createdAt])
+  @@index([status, deletedAt, createdAt])
+  @@map("professional_enquiries")
 }
 
 // ─────────────────────────────────────────────

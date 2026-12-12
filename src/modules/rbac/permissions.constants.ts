@@ -52,6 +52,7 @@ export const PERMISSIONS = {
     ROLES_MANAGE: 'roles:manage',
     REELS_VIEW: 'reels:view',
     REELS_MANAGE: 'reels:manage',
+    ENQUIRIES_MANAGE: 'enquiries:manage',
   },
   ADMIN_PROFESSIONAL: {
     PROFESSIONALS_VIEW: 'professionals:view',
@@ -61,6 +62,7 @@ export const PERMISSIONS = {
     PROFESSIONAL_CONTENT_VIEW: 'professional-content:view',
     PROFESSIONAL_CONTENT_MODERATE: 'professional-content:moderate',
     PROFESSIONAL_CATEGORIES_MANAGE: 'professional-categories:manage',
+    PROFESSIONAL_ENQUIRIES_VIEW: 'professional-enquiries:view',
   },
 } as const;
 
@@ -456,6 +458,15 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     description: 'Upload, edit and delete profile reels',
     isElevated: false,
   },
+  {
+    key: PERMISSIONS.PROFESSIONAL.ENQUIRIES_MANAGE,
+    name: 'Manage Enquiries',
+    group: 'Enquiries',
+    scope: PermissionScope.PROFESSIONAL,
+    description:
+      'View customer enquiries and contact details, and mark them contacted or closed',
+    isElevated: false,
+  },
 
   // ── ADMIN — PROFESSIONAL MANAGEMENT ────────────────────
   {
@@ -513,6 +524,14 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     group: 'Professionals',
     scope: PermissionScope.ADMIN,
     description: 'Create, edit, sort, and soft-delete professional categories',
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.ADMIN_PROFESSIONAL.PROFESSIONAL_ENQUIRIES_VIEW,
+    name: 'View Professional Enquiries',
+    group: 'Professionals',
+    scope: PermissionScope.ADMIN,
+    description: 'View customer enquiries sent to professionals',
     isElevated: false,
   },
 ];
