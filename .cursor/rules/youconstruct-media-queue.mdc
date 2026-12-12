@@ -16,7 +16,8 @@ alwaysApply: false
 
 - All async work via BullMQ (`@nestjs/bullmq`)
 - Queue names: `UPPER_SNAKE_CASE` constants
-- Processors: `src/queue/processors/`
+- Processors: `src/queue/processors/`, registered ONLY in `src/queue/queue-workers.module.ts` (never in a feature module's `providers`). Feature modules register the queue and add jobs; the module that owns the service a processor needs must export it.
+- Production runs processors in a separate worker process (`dist/src/start.js` supervises API + `dist/src/worker.js`; the API runs with `QUEUE_WORKERS_ENABLED=false`). Local `start:dev` runs them in the API process.
 - On failure: log error, update status — do not crash the processor
 - Critical jobs (payouts, emails): `attempts: 3` + exponential backoff
 

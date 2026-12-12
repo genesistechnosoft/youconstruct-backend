@@ -56,7 +56,8 @@ jobs:
             const pkgPath = "package.json";
             const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
             pkg.scripts = pkg.scripts || {};
-            pkg.scripts.start = "node dist/src/main.js";
+            // start.js supervises two processes: the API and the queue worker.
+            pkg.scripts.start = "node dist/src/start.js";
             fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
           '
           tar -czf release.tar.gz \
@@ -114,6 +115,8 @@ jobs:
             tar -xzf "$STAGE/release.tar.gz" -C "$STAGE"
             rm -f "$STAGE/release.tar.gz"
             test -f "$STAGE/dist/src/main.js"
+            test -f "$STAGE/dist/src/start.js"
+            test -f "$STAGE/dist/src/worker.js"
             test -f "$STAGE/package.json"
 
             if [ -f "$APP_ROOT/dist/src/main.js" ]; then
@@ -148,17 +151,34 @@ jobs:
             ./node_modules/.bin/prisma migrate deploy
             pnpm run sync:permissions
 
+            # Killing the API makes dist/src/start.js stop the queue worker and exit;
+            # the host then runs `npm start` again, which starts both on the new build.
             fuser -k 3000/tcp || true
 
+            api_healthy=false
             for i in $(seq 1 30); do
               if curl -sf "http://127.0.0.1:3000/api/v1/health" >/dev/null; then
                 echo "API healthy after ${i}s"
+                api_healthy=true
+                break
+              fi
+              sleep 1
+            done
+            if [ "$api_healthy" != true ]; then
+              echo "API did not become healthy on port 3000"
+              exit 1
+            fi
+
+            for i in $(seq 1 30); do
+              if pgrep -u "$(id -u)" -f "dist/src/worker.js" >/dev/null; then
+                echo "Queue worker running after ${i}s"
                 exit 0
               fi
               sleep 1
             done
 
-            echo "API did not become healthy on port 3000"
+            echo "Queue worker process (dist/src/worker.js) is not running."
+            echo "Check that the host starts the app with 'npm start' (package.json start = node dist/src/start.js)."
             exit 1
 
   rollback:
@@ -197,13 +217,31 @@ jobs:
 
             fuser -k 3000/tcp || true
 
+            api_healthy=false
             for i in $(seq 1 30); do
               if curl -sf "http://127.0.0.1:3000/api/v1/health" >/dev/null; then
                 echo "API rolled back and healthy after ${i}s"
+                api_healthy=true
+                break
+              fi
+              sleep 1
+            done
+            if [ "$api_healthy" != true ]; then
+              echo "API did not become healthy on port 3000 after rollback"
+              exit 1
+            fi
+
+            # Builds from before the worker split run jobs inside the API process.
+            if [ ! -f "$APP_ROOT/dist/src/worker.js" ]; then
+              echo "Previous build has no separate queue worker; jobs run in the API process"
+              exit 0
+            fi
+            for i in $(seq 1 30); do
+              if pgrep -u "$(id -u)" -f "dist/src/worker.js" >/dev/null; then
+                echo "Queue worker running after ${i}s"
                 exit 0
               fi
               sleep 1
             done
-
-            echo "API did not become healthy on port 3000 after rollback"
+            echo "Queue worker process (dist/src/worker.js) is not running after rollback"
             exit 1

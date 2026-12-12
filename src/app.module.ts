@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ConditionalModule, ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { PassportModule } from '@nestjs/passport';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -36,6 +36,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { PlatformSettingsModule } from './modules/platform-settings/platform-settings.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { QueueModule } from './queue/queue.module';
+import { QueueWorkersModule } from './queue/queue-workers.module';
 import { StorageModule } from './storage/storage.module';
 import { WishlistModule } from './modules/wishlist/wishlist.module';
 import { BulkUploadModule } from './modules/bulk-upload/bulk-upload.module';
@@ -73,6 +74,9 @@ import { CommerceOtpModule } from './common/otp/commerce-otp.module';
     RbacModule,
     StorageModule,
     QueueModule,
+    // Job consumers. Off in the API process when a separate worker runs them
+    // (QUEUE_WORKERS_ENABLED=false, set by dist/src/start.js); on by default.
+    ConditionalModule.registerWhen(QueueWorkersModule, 'QUEUE_WORKERS_ENABLED'),
     NotificationsModule,
     AuthModule,
     AttributesModule,
