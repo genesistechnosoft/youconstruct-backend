@@ -6,13 +6,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { PlatformRole } from '../../../generated/prisma/client.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/types/auth-user.type';
 import { AuthService } from './auth.service';
-import { ChangePasswordDto } from './dto/change-password.dto';
 import { SendContactOtpDto, VerifyContactOtpDto } from './dto/contact-otp.dto';
 import { DashboardLoginDto } from './dto/dashboard-login.dto';
 import { LoginDto } from './dto/login.dto';
@@ -20,7 +17,7 @@ import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SendOtpDto } from './dto/send-otp.dto';
-import { SetPasswordDto } from './dto/set-password.dto';
+import { UpdatePasswordDto } from './dto/update-password.dto';
 import { SendStepUpOtpDto, VerifyStepUpOtpDto } from './dto/step-up-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 
@@ -113,32 +110,19 @@ export class AuthController {
     return this.authService.resetPassword(dto);
   }
 
-  @Post('password/change')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
-  @HttpCode(200)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Change password for the current user' })
-  changePassword(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: ChangePasswordDto,
-  ) {
-    return this.authService.changePassword(user.userId, dto);
-  }
-
-  @Post('password/set')
-  @Roles(PlatformRole.CUSTOMER)
+  @Post('password')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      'Set the first password on an account created through OTP (customer only)',
+      'Set or change the password (any role). currentPassword is required when the account already has one.',
   })
-  setPassword(
+  updatePassword(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: SetPasswordDto,
+    @Body() dto: UpdatePasswordDto,
   ) {
-    return this.authService.setPassword(user.userId, dto);
+    return this.authService.updatePassword(user, dto);
   }
 
   @Post('contact/otp/send')

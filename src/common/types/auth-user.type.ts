@@ -28,6 +28,8 @@ export type AuthSession = {
     email: string | null;
     phone: string | null;
     platformRole: PlatformRole;
+    /** False for accounts created through OTP until a password is set. */
+    hasPassword: boolean;
   };
   activeContext: AuthSessionContext | null;
   permissions: string[];

@@ -826,6 +826,15 @@ export class RbacRepository {
     });
   }
 
+  /** Whether the user has a password, without ever selecting the hash. */
+  async hasPassword(userId: string) {
+    const row = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null, passwordHash: { not: null } },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
   /** Any non-deleted membership occupies the slot, matching team_members_user_one_active_unique. */
   findMembershipSlot(userId: string) {
     return this.prisma.teamMember.findFirst({

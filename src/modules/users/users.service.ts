@@ -10,7 +10,11 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    return { message: 'Profile fetched successfully', data: user };
+    const hasPassword = await this.usersRepository.hasPassword(userId);
+    return {
+      message: 'Profile fetched successfully',
+      data: { ...user, hasPassword },
+    };
   }
 
   async updateMe(userId: string, dto: { name?: string; fcmToken?: string }) {
@@ -24,7 +28,11 @@ export class UsersService {
       ...(dto.fcmToken !== undefined && { fcmToken: dto.fcmToken }),
     });
 
-    return { message: 'Profile updated successfully', data: updatedUser };
+    const hasPassword = await this.usersRepository.hasPassword(userId);
+    return {
+      message: 'Profile updated successfully',
+      data: { ...updatedUser, hasPassword },
+    };
   }
 
   async getAddresses(userId: string) {

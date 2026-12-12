@@ -423,33 +423,6 @@ export class AuthService {
     };
   }
 
-  /** First password for an account created through OTP. */
-  async setPassword(userId: string, dto: { newPassword: string }) {
-    const user = await this.authRepository.findUserWithPasswordById(userId);
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-    if (user.passwordHash) {
-      throw domainConflict(
-        DOMAIN_ERROR_CODES.PASSWORD_ALREADY_SET,
-        'A password is already set. Use change password instead.',
-      );
-    }
-
-    this.assertStrongPassword(dto.newPassword, user.platformRole);
-    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
-    await this.authRepository.updatePasswordHash(user.id, passwordHash);
-
-    this.securityAudit.log({
-      actorUserId: user.id,
-      actorRole: user.platformRole,
-      action: 'PASSWORD_SET',
-      result: 'SUCCESS',
-    });
-
-    return { message: 'Password set successfully', data: null };
-  }
-
   async resetPassword(dto: {
     passwordResetToken: string;
     newPassword: string;
@@ -505,21 +478,58 @@ export class AuthService {
     };
   }
 
-  async changePassword(
-    userId: string,
-    dto: { currentPassword: string; newPassword: string },
+  /**
+   * One endpoint to set or change the password, for every role.
+   * - Account has a password: currentPassword is required and checked.
+   * - Account has none (created through OTP): newPassword alone sets it.
+   * Every other session is logged out; the caller gets fresh tokens so this
+   * device stays signed in.
+   */
+  async updatePassword(
+    actor: AuthenticatedUser,
+    dto: { newPassword: string; currentPassword?: string },
   ) {
-    const user = await this.authRepository.findUserWithPasswordById(userId);
-    if (!user || !user.isActive || !user.passwordHash) {
+    if (actor.isImpersonation) {
+      throw new ForbiddenException(
+        'Password cannot be changed while impersonating',
+      );
+    }
+
+    const user = await this.authRepository.findUserWithPasswordById(
+      actor.userId,
+    );
+    if (!user || !user.isActive) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const isMatch = await bcrypt.compare(
-      dto.currentPassword,
-      user.passwordHash,
-    );
-    if (!isMatch) {
-      throw new UnauthorizedException('Invalid credentials');
+    const hadPassword = Boolean(user.passwordHash);
+    if (user.passwordHash) {
+      if (!dto.currentPassword) {
+        throw domainBadRequest(
+          DOMAIN_ERROR_CODES.CURRENT_PASSWORD_REQUIRED,
+          'Enter your current password to change it',
+          [
+            {
+              field: 'currentPassword',
+              message: 'currentPassword is required',
+            },
+          ],
+        );
+      }
+      const isMatch = await bcrypt.compare(
+        dto.currentPassword,
+        user.passwordHash,
+      );
+      if (!isMatch) {
+        this.securityAudit.log({
+          actorUserId: user.id,
+          actorRole: user.platformRole,
+          action: 'PASSWORD_CHANGE',
+          result: 'FAILURE',
+          metadata: { reason: 'wrong_current_password' },
+        });
+        throw new UnauthorizedException('Current password is incorrect');
+      }
     }
 
     this.assertStrongPassword(dto.newPassword, user.platformRole);
@@ -530,13 +540,16 @@ export class AuthService {
     this.securityAudit.log({
       actorUserId: user.id,
       actorRole: user.platformRole,
-      action: 'PASSWORD_CHANGE',
+      action: hadPassword ? 'PASSWORD_CHANGE' : 'PASSWORD_SET',
       result: 'SUCCESS',
     });
 
+    const tokens = await this.generateTokens(user.id, user.platformRole);
     return {
-      message: 'Password changed successfully',
-      data: null,
+      message: hadPassword
+        ? 'Password changed successfully'
+        : 'Password set successfully',
+      data: tokens.data,
     };
   }
 

@@ -58,6 +58,7 @@ export class RbacService {
 
     const { context: activeContext, accessRevoked } =
       await this.resolveMembershipState(user.id, user.platformRole);
+    const hasPassword = await this.rbacRepository.hasPassword(user.id);
 
     const sessionContext = activeContext
       ? {
@@ -89,6 +90,7 @@ export class RbacService {
         email: user.email,
         phone: user.phone,
         platformRole: user.platformRole,
+        hasPassword,
       },
       activeContext: sessionContext,
       permissions,

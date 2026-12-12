@@ -48,6 +48,15 @@ export class UsersRepository {
     });
   }
 
+  /** Whether the user has a password, without ever selecting the hash. */
+  async hasPassword(id: string) {
+    const row = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null, passwordHash: { not: null } },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
   async update(id: string, data: Prisma.UserUpdateInput) {
     try {
       return await this.prisma.user.update({
