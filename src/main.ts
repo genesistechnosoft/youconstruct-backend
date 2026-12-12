@@ -89,5 +89,13 @@ async function bootstrap() {
 
   await app.listen(port);
   console.log(`🚀 Server running on http://localhost:${port}/${apiPrefix}`);
+
+  // Started by dist/src/start.js: exit if the supervisor goes away, so an
+  // orphaned API never keeps holding the port.
+  if (process.send) {
+    process.on('disconnect', () => {
+      void app.close().finally(() => process.exit(0));
+    });
+  }
 }
 void bootstrap();

@@ -4,7 +4,6 @@ import {
   BULK_PRODUCT_UPLOAD_QUEUE,
   DEFAULT_QUEUE_JOB_OPTIONS,
 } from '../../queue/queue.constants';
-import { BulkUploadProcessor } from '../../queue/processors/bulk-upload.processor';
 import {
   AdminBulkUploadController,
   VendorBulkUploadController,
@@ -20,6 +19,7 @@ import { BulkUploadService } from './bulk-upload.service';
     }),
   ],
   controllers: [VendorBulkUploadController, AdminBulkUploadController],
-  providers: [BulkUploadService, BulkUploadRepository, BulkUploadProcessor],
+  providers: [BulkUploadService, BulkUploadRepository],
+  exports: [BulkUploadRepository],
 })
 export class BulkUploadModule {}

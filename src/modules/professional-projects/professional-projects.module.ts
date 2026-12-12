@@ -4,7 +4,6 @@ import { MediaModule } from '../media/media.module';
 import { PlatformSettingsModule } from '../platform-settings/platform-settings.module';
 import { ProfessionalsModule } from '../professionals/professionals.module';
 import { PURGE_PROJECT_MEDIA_QUEUE } from '../../queue/queue.constants';
-import { PurgeProjectMediaProcessor } from '../../queue/processors/purge-project-media.processor';
 import {
   AdminProjectsController,
   ProfessionalProjectsController,
@@ -19,11 +18,7 @@ import { ProfessionalProjectsService } from './professional-projects.service';
     PlatformSettingsModule,
   ],
   controllers: [ProfessionalProjectsController, AdminProjectsController],
-  providers: [
-    ProfessionalProjectsService,
-    ProfessionalProjectsRepository,
-    PurgeProjectMediaProcessor,
-  ],
+  providers: [ProfessionalProjectsService, ProfessionalProjectsRepository],
   exports: [ProfessionalProjectsService],
 })
 export class ProfessionalProjectsModule {}

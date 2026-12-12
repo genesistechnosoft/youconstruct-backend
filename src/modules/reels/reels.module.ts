@@ -1,6 +1,5 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
-import { ReelsMaintenanceProcessor } from '../../queue/processors/reels-maintenance.processor';
 import { REELS_MAINTENANCE_QUEUE } from '../../queue/queue.constants';
 import { MediaModule } from '../media/media.module';
 import { PlatformSettingsModule } from '../platform-settings/platform-settings.module';
@@ -40,13 +39,13 @@ import { ReelsRepository } from './reels.repository';
     ReelsModerationService,
     ReelsFeedService,
     ReelsMaintenanceService,
-    ReelsMaintenanceProcessor,
   ],
   exports: [
     ReelLifecycleService,
     ReelFilesService,
     ReelsRepository,
     ReelsFeedService,
+    ReelsMaintenanceService,
   ],
 })
 export class ReelsModule {}
