@@ -59,6 +59,7 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # Uploads
 /uploads
+/uploads-private
 plan.md
 .cursor/plans
 .kiro

@@ -15,6 +15,7 @@ export const PERMISSIONS = {
     USERS_IMPERSONATE: 'users:impersonate',
     TEAM_MANAGE: 'team:manage',
     ROLES_MANAGE: 'roles:manage',
+    REELS_MODERATE: 'reels:moderate',
   },
   VENDOR: {
     PRODUCTS_VIEW: 'products:view',
@@ -35,6 +36,8 @@ export const PERMISSIONS = {
     PAYOUTS_REQUEST: 'payouts:request',
     TEAM_MANAGE: 'team:manage',
     ROLES_MANAGE: 'roles:manage',
+    REELS_VIEW: 'reels:view',
+    REELS_MANAGE: 'reels:manage',
   },
   PROFESSIONAL: {
     PROFILE_VIEW: 'profile:view',
@@ -47,6 +50,8 @@ export const PERMISSIONS = {
     MEDIA_DELETE: 'media:delete',
     TEAM_MANAGE: 'team:manage',
     ROLES_MANAGE: 'roles:manage',
+    REELS_VIEW: 'reels:view',
+    REELS_MANAGE: 'reels:manage',
   },
   ADMIN_PROFESSIONAL: {
     PROFESSIONALS_VIEW: 'professionals:view',
@@ -179,6 +184,15 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     group: 'Coupons',
     scope: PermissionScope.ADMIN,
     description: 'Create and manage platform coupons',
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.ADMIN.REELS_MODERATE,
+    name: 'Moderate Reels',
+    group: 'Reels',
+    scope: PermissionScope.ADMIN,
+    description:
+      'Review, approve, reject and remove reels, and manage legal holds',
     isElevated: false,
   },
 
@@ -328,6 +342,22 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     description: 'Create and edit store custom roles',
     isElevated: false,
   },
+  {
+    key: PERMISSIONS.VENDOR.REELS_VIEW,
+    name: 'View Reels',
+    group: 'Reels',
+    scope: PermissionScope.VENDOR,
+    description: "View the store's reels, their review status and view counts",
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.VENDOR.REELS_MANAGE,
+    name: 'Manage Reels',
+    group: 'Reels',
+    scope: PermissionScope.VENDOR,
+    description: 'Upload, edit and delete store reels',
+    isElevated: false,
+  },
 
   // ── PROFESSIONAL ───────────────────────────────────────
   {
@@ -408,6 +438,22 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     group: 'Team',
     scope: PermissionScope.PROFESSIONAL,
     description: 'Create and edit professional custom roles',
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.PROFESSIONAL.REELS_VIEW,
+    name: 'View Reels',
+    group: 'Reels',
+    scope: PermissionScope.PROFESSIONAL,
+    description: 'View profile reels, their review status and view counts',
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.PROFESSIONAL.REELS_MANAGE,
+    name: 'Manage Reels',
+    group: 'Reels',
+    scope: PermissionScope.PROFESSIONAL,
+    description: 'Upload, edit and delete profile reels',
     isElevated: false,
   },
 

@@ -261,6 +261,12 @@ enum StorageDriver {
   R2
 }
 
+/// Which bucket an object lives in. PRIVATE objects are only reachable through signed URLs.
+enum MediaBucket {
+  PUBLIC
+  PRIVATE
+}
+
 enum MediaProcessingStatus {
   PENDING
   PROCESSING
@@ -278,6 +284,7 @@ enum MediaEntityType {
   BRAND
   HOMEPAGE_BANNER
   RETURN_REQUEST
+  REEL
 }
 
 enum MediaContext {
@@ -369,6 +376,9 @@ enum NotificationEventType {
   PROJECT_APPROVED
   PROJECT_REJECTED
   PROJECT_REMOVED
+  REEL_APPROVED
+  REEL_REJECTED
+  REEL_REMOVED
 }
 
 enum NotificationDeliveryStatus {
@@ -446,30 +456,36 @@ model User {
   uploadedMedia           Media[]
   vendorProfile           VendorProfile?
   professionalProfile     ProfessionalProfile?
-  customRolesCreated      CustomRole[]         @relation("CustomRolesCreated")
+  customRolesCreated      CustomRole[]          @relation("CustomRolesCreated")
   teamMemberships         TeamMember[]
-  invitationsSent         Invitation[]         @relation("InvitationsSent")
-  invitationsAccepted     Invitation[]         @relation("InvitationsAccepted")
-  impersonationsAsAdmin   ImpersonationLog[]   @relation("ImpersonationAdmin")
-  impersonationsAsTarget  ImpersonationLog[]   @relation("ImpersonationTarget")
-  auditLogsAsActor        SecurityAuditLog[]   @relation("SecurityAuditActor")
+  invitationsSent         Invitation[]          @relation("InvitationsSent")
+  invitationsAccepted     Invitation[]          @relation("InvitationsAccepted")
+  impersonationsAsAdmin   ImpersonationLog[]    @relation("ImpersonationAdmin")
+  impersonationsAsTarget  ImpersonationLog[]    @relation("ImpersonationTarget")
+  auditLogsAsActor        SecurityAuditLog[]    @relation("SecurityAuditActor")
   cart                    Cart?
   orders                  Order[]
   orderStatusChanges      OrderStatusHistory[]
   platformSettingsUpdated PlatformSetting[]
-  orderRefundsInitiated   OrderRefund[]        @relation("OrderRefundInitiator")
-  orderCancellations      OrderCancellation[]  @relation("OrderCancellationActor")
-  deliveriesUpdated       Delivery[]           @relation("DeliveryUpdater")
-  deliveriesOverridden    Delivery[]           @relation("DeliveryOverride")
-  returnRequests          ReturnRequest[]      @relation("ReturnRequester")
-  returnsReviewed         ReturnRequest[]      @relation("ReturnReviewer")
-  payoutsInitiated        VendorPayout[]       @relation("PayoutInitiator")
+  orderRefundsInitiated   OrderRefund[]         @relation("OrderRefundInitiator")
+  orderCancellations      OrderCancellation[]   @relation("OrderCancellationActor")
+  deliveriesUpdated       Delivery[]            @relation("DeliveryUpdater")
+  deliveriesOverridden    Delivery[]            @relation("DeliveryOverride")
+  returnRequests          ReturnRequest[]       @relation("ReturnRequester")
+  returnsReviewed         ReturnRequest[]       @relation("ReturnReviewer")
+  payoutsInitiated        VendorPayout[]        @relation("PayoutInitiator")
   notifications           Notification[]
   wishlistItems           WishlistItem[]
-  couponsCreated          Coupon[]             @relation("CouponCreator")
+  couponsCreated          Coupon[]              @relation("CouponCreator")
   couponUsages            CouponUsage[]
-  homepageBannersCreated  HomepageBanner[]     @relation("HomepageBannerCreator")
-  homepageBannersUpdated  HomepageBanner[]     @relation("HomepageBannerUpdater")
+  reelsCreated            Reel[]                @relation("ReelCreator")
+  reelsReviewed           Reel[]                @relation("ReelReviewer")
+  reelsRemoved            Reel[]                @relation("ReelRemover")
+  reelsLegalHeld          Reel[]                @relation("ReelLegalHold")
+  reelModerationEvents    ReelModerationEvent[]
+  reelEngagements         ReelEngagement[]
+  homepageBannersCreated  HomepageBanner[]      @relation("HomepageBannerCreator")
+  homepageBannersUpdated  HomepageBanner[]      @relation("HomepageBannerUpdater")
   bulkProductUploads      BulkProductUpload[]
 
   @@map("users")
@@ -768,6 +784,7 @@ model VendorProfile {
   coupons        Coupon[]
   bulkUploads    BulkProductUpload[]
   returnRequests ReturnRequest[]
+  reels          Reel[]
 
   @@index([onboardingStatus, createdAt])
   @@index([isApproved, deletedAt])
@@ -1007,6 +1024,7 @@ model ProfessionalProfile {
   user       User                          @relation(fields: [userId], references: [id])
   categories ProfessionalProfileCategory[]
   projects   ProfessionalProject[]
+  reels      Reel[]
 
   @@index([onboardingStatus, createdAt])
   @@index([isApproved, deletedAt, approvedAt])
@@ -1066,6 +1084,7 @@ model ProfessionalProject {
   deletedAt       DateTime?
 
   professional ProfessionalProfile @relation(fields: [professionalId], references: [id])
+  reels        Reel[]
 
   @@index([professionalId, status, deletedAt])
   @@index([professionalId, deletedAt, sortOrder])
@@ -1096,16 +1115,17 @@ model Media {
   optimizedKey     String?
   thumbnailKey     String?
   accessLevel      MediaAccessLevel      @default(PUBLIC)
+  bucket           MediaBucket           @default(PUBLIC)
   processingStatus MediaProcessingStatus @default(PENDING)
   createdAt        DateTime              @default(now())
   updatedAt        DateTime              @updatedAt
   deletedAt        DateTime?
 
-  uploader        User                 @relation(fields: [uploadedBy], references: [id])
-  folder          MediaFolder?         @relation(fields: [folderId], references: [id])
-  links           MediaLink[]
-  processingJobs  MediaProcessingJob[]
-  kycDocuments    KycDocument[]
+  uploader       User                 @relation(fields: [uploadedBy], references: [id])
+  folder         MediaFolder?         @relation(fields: [folderId], references: [id])
+  links          MediaLink[]
+  processingJobs MediaProcessingJob[]
+  kycDocuments   KycDocument[]
 
   @@index([uploadedBy])
   @@index([ownerType, ownerId])
@@ -1253,6 +1273,7 @@ model Product {
   shippingOverride   ProductShippingOverride?
   productSuggestions ProductSuggestion[]      @relation("ProductSuggestions")
   wishlistItems      WishlistItem[]
+  reelTags           ReelProductTag[]
 
   @@index([status, deletedAt, createdAt])
   @@index([status, deletedAt, publishedAt])
@@ -1648,9 +1669,9 @@ model DeliveryItem {
   orderItem   OrderItem    @relation(fields: [orderItemId], references: [id])
   returnItems ReturnItem[]
 
+  @@unique([deliveryId, orderItemId])
   @@index([deliveryId])
   @@index([orderItemId])
-  @@unique([deliveryId, orderItemId])
   @@map("delivery_items")
 }
 
@@ -1929,4 +1950,166 @@ model BulkProductUploadRow {
   @@index([productId])
   @@index([variantId])
   @@map("bulk_product_upload_rows")
+}
+
+// ─────────────────────────────────────────────
+// MODULE — REELS
+// ─────────────────────────────────────────────
+
+enum ReelAuthorType {
+  VENDOR
+  PROFESSIONAL
+}
+
+enum ReelStatus {
+  /// Row created and upload URLs issued; files not confirmed yet.
+  UPLOADING
+  PENDING_REVIEW
+  PUBLISHED
+  REJECTED
+  REMOVED_BY_ADMIN
+  DELETED_BY_OWNER
+  /// Upload validation failed or the upload was never completed.
+  FAILED
+}
+
+enum ReelEngagementType {
+  LIKE
+  SAVE
+}
+
+enum ReelModerationAction {
+  SUBMITTED
+  AUTO_APPROVED
+  APPROVED
+  REJECTED
+  REMOVED
+  DELETED_BY_OWNER
+  CAPTION_EDITED
+  LEGAL_HOLD_ON
+  LEGAL_HOLD_OFF
+  PURGED
+  FAILED
+}
+
+/// Short video posted by a vendor or professional. Video + poster attach through
+/// media_links (entityType REEL). Exactly one of vendorProfileId /
+/// professionalProfileId is set (CHECK constraint in the migration).
+model Reel {
+  id                    String         @id @default(uuid())
+  authorType            ReelAuthorType
+  vendorProfileId       String?
+  professionalProfileId String?
+  createdByUserId       String
+  caption               String?        @db.VarChar(500)
+  /// Professional reels only: optional link to one of the author's projects.
+  projectId             String?
+  status                ReelStatus     @default(UPLOADING)
+  failureReason         String?        @db.VarChar(500)
+  rejectionReason       String?        @db.VarChar(500)
+  removalReason         String?        @db.VarChar(500)
+  reviewedByUserId      String?
+  reviewedAt            DateTime?
+  removedByUserId       String?
+  removedAt             DateTime?
+  publishedAt           DateTime?
+  durationSeconds       Float?
+  width                 Int?
+  height                Int?
+  /// Public share link code, e.g. /r/Ab3dE9xK.
+  shortCode             String         @unique @db.VarChar(12)
+  viewCount             Int            @default(0)
+  likeCount             Int            @default(0)
+  /// Visible to the author only.
+  saveCount             Int            @default(0)
+  shareCount            Int            @default(0)
+  isOnLegalHold         Boolean        @default(false)
+  legalHoldReason       String?        @db.VarChar(500)
+  legalHoldByUserId     String?
+  legalHoldAt           DateTime?
+  /// When the retained files may be purged (set on reject / remove / owner delete).
+  purgeAfter            DateTime?
+  purgedAt              DateTime?
+  uploadExpiresAt       DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  /// Set on owner delete.
+  deletedAt             DateTime?
+
+  vendorProfile       VendorProfile?        @relation(fields: [vendorProfileId], references: [id], onDelete: Restrict)
+  professionalProfile ProfessionalProfile?  @relation(fields: [professionalProfileId], references: [id], onDelete: Restrict)
+  project             ProfessionalProject?  @relation(fields: [projectId], references: [id])
+  createdBy           User                  @relation("ReelCreator", fields: [createdByUserId], references: [id])
+  reviewedBy          User?                 @relation("ReelReviewer", fields: [reviewedByUserId], references: [id])
+  removedBy           User?                 @relation("ReelRemover", fields: [removedByUserId], references: [id])
+  legalHoldBy         User?                 @relation("ReelLegalHold", fields: [legalHoldByUserId], references: [id])
+  productTags         ReelProductTag[]
+  moderationEvents    ReelModerationEvent[]
+  engagements         ReelEngagement[]
+
+  @@index([status, publishedAt])
+  @@index([vendorProfileId, status, createdAt])
+  @@index([professionalProfileId, status, createdAt])
+  @@index([projectId])
+  @@index([purgeAfter, purgedAt, isOnLegalHold])
+  @@index([status, uploadExpiresAt])
+  @@map("reels")
+}
+
+model ReelProductTag {
+  id        String   @id @default(uuid())
+  reelId    String
+  productId String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  reel    Reel    @relation(fields: [reelId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+
+  @@unique([reelId, productId])
+  @@index([productId])
+  @@map("reel_product_tags")
+}
+
+/// Append-only moderation and lifecycle history. Kept after files are purged (evidence trail).
+model ReelModerationEvent {
+  id          String               @id @default(uuid())
+  reelId      String
+  action      ReelModerationAction
+  fromStatus  ReelStatus?
+  toStatus    ReelStatus?
+  /// Null for system jobs (auto-approve, purge, upload cleanup).
+  actorUserId String?
+  reason      String?              @db.VarChar(500)
+  metadata    Json?
+  createdAt   DateTime             @default(now())
+
+  reel  Reel  @relation(fields: [reelId], references: [id])
+  actor User? @relation(fields: [actorUserId], references: [id])
+
+  @@index([reelId, createdAt])
+  @@index([actorUserId])
+  @@map("reel_moderation_events")
+}
+
+/// One row per user, reel and type (LIKE / SAVE). Unlike / unsave sets deletedAt;
+/// doing it again clears deletedAt and bumps activatedAt. Counters on reels change
+/// only when the state actually flips.
+model ReelEngagement {
+  id          String             @id @default(uuid())
+  reelId      String
+  userId      String
+  type        ReelEngagementType
+  /// Last time it was turned on; orders the liked / saved lists.
+  activatedAt DateTime           @default(now())
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  deletedAt   DateTime?
+
+  reel Reel @relation(fields: [reelId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([reelId, userId, type])
+  @@index([userId, type, deletedAt, activatedAt])
+  @@map("reel_engagements")
 }

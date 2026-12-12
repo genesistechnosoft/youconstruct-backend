@@ -21,6 +21,7 @@ type EventToggles = {
   bulkUpload?: boolean;
   returns?: boolean;
   professional?: boolean;
+  reels?: boolean;
 };
 
 const ORDER_EVENTS = new Set<NotificationEventType>([
@@ -75,6 +76,12 @@ const PROFESSIONAL_EVENTS = new Set<NotificationEventType>([
   NotificationEventType.PROJECT_REMOVED,
 ]);
 
+const REEL_EVENTS = new Set<NotificationEventType>([
+  NotificationEventType.REEL_APPROVED,
+  NotificationEventType.REEL_REJECTED,
+  NotificationEventType.REEL_REMOVED,
+]);
+
 function isEventToggled(
   eventType: NotificationEventType,
   toggles: EventToggles,
@@ -87,6 +94,7 @@ function isEventToggled(
   if (BULK_EVENTS.has(eventType)) return toggles.bulkUpload !== false;
   if (RETURN_EVENTS.has(eventType)) return toggles.returns !== false;
   if (PROFESSIONAL_EVENTS.has(eventType)) return toggles.professional !== false;
+  if (REEL_EVENTS.has(eventType)) return toggles.reels !== false;
   return true;
 }
 

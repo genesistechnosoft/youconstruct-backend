@@ -43,6 +43,7 @@ import { HomeModule } from './modules/home/home.module';
 import { ProfessionalCategoriesModule } from './modules/professional-categories/professional-categories.module';
 import { ProfessionalsModule } from './modules/professionals/professionals.module';
 import { ProfessionalProjectsModule } from './modules/professional-projects/professional-projects.module';
+import { ReelsModule } from './modules/reels/reels.module';
 import { ProfessionalDiscoveryModule } from './modules/professional-discovery/professional-discovery.module';
 import { EmailModule } from './common/email/email.module';
 import { SmsModule } from './common/sms/sms.module';
@@ -99,6 +100,7 @@ import { CommerceOtpModule } from './common/otp/commerce-otp.module';
     ProfessionalCategoriesModule,
     ProfessionalsModule,
     ProfessionalProjectsModule,
+    ReelsModule,
     ProfessionalDiscoveryModule,
   ],
   controllers: [AppController],
