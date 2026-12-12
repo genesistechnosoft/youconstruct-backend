@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsInt,
+  IsNumber,
   IsOptional,
   IsPhoneNumber,
   IsString,
@@ -56,14 +57,18 @@ export class UpdateProfessionalProfileDto {
   @MaxLength(10)
   pincode?: string;
 
-  @ApiPropertyOptional({ example: 12.9716 })
+  @ApiPropertyOptional({ example: 12.9716, minimum: -90, maximum: 90 })
   @IsOptional()
-  @IsInt()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
   latitude?: number;
 
-  @ApiPropertyOptional({ example: 77.5946 })
+  @ApiPropertyOptional({ example: 77.5946, minimum: -180, maximum: 180 })
   @IsOptional()
-  @IsInt()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
   longitude?: number;
 
   @ApiPropertyOptional({ example: 15 })
