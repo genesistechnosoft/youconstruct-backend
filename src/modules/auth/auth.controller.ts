@@ -163,7 +163,7 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: SendStepUpOtpDto,
   ) {
-    return this.authService.sendStepUpOtp(user.userId, dto.purpose);
+    return this.authService.sendStepUpOtp(user.userId, dto.purpose, dto.via);
   }
 
   @Post('step-up/verify')

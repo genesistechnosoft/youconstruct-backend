@@ -65,6 +65,7 @@ type StepUpPurpose =
   | 'BANK_ACCOUNT_CHANGE'
   | 'PAYOUT_REQUEST'
   | 'CONTACT_CHANGE';
+type StepUpVia = 'PHONE' | 'EMAIL';
 const STEP_UP_PURPOSES: readonly string[] = [
   'BANK_ACCOUNT_CHANGE',
   'PAYOUT_REQUEST',
@@ -359,7 +360,8 @@ export class AuthService {
   /**
    * Add or change the signed-in user's phone/email. The new value is saved
    * only after its OTP is verified. Replacing a value that is already verified
-   * also needs a CONTACT_CHANGE step-up token (OTP to the current phone).
+   * also needs a CONTACT_CHANGE step-up token (OTP to the current verified
+   * phone or email).
    */
   async sendContactOtp(
     actor: AuthenticatedUser,
@@ -553,44 +555,38 @@ export class AuthService {
     };
   }
 
-  async sendStepUpOtp(userId: string, purpose: StepUpPurpose) {
-    const user = await this.authRepository.findUserById(userId);
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-    if (!user.phone) {
-      throw domainBadRequest(
-        DOMAIN_ERROR_CODES.OTP_PHONE_MISSING,
-        'A phone number is required on your profile to send a verification OTP',
-      );
-    }
-
-    await this.assertOtpNotLocked(user.phone, purpose);
-    const otp = await this.issueOtp(
-      { channel: OtpChannel.PHONE, target: user.phone },
-      purpose,
-      user.id,
-    );
-    return this.genericOtpResponse(otp);
-  }
-
-  async verifyStepUpOtp(
+  async sendStepUpOtp(
     userId: string,
-    dto: { purpose: StepUpPurpose; otp: string },
+    purpose: StepUpPurpose,
+    via: StepUpVia = 'PHONE',
   ) {
     const user = await this.authRepository.findUserById(userId);
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Invalid credentials');
     }
-    if (!user.phone) {
-      throw domainBadRequest(
-        DOMAIN_ERROR_CODES.OTP_PHONE_MISSING,
-        'A phone number is required on your profile to send a verification OTP',
-      );
+    const contact = this.resolveStepUpContact(user, purpose, via);
+
+    await this.assertOtpNotLocked(contact.target, purpose);
+    const otp = await this.issueOtp(contact, purpose, user.id);
+    return this.genericOtpResponse(otp);
+  }
+
+  async verifyStepUpOtp(
+    userId: string,
+    dto: { purpose: StepUpPurpose; otp: string; via?: StepUpVia },
+  ) {
+    const user = await this.authRepository.findUserById(userId);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Invalid credentials');
     }
+    const contact = this.resolveStepUpContact(
+      user,
+      dto.purpose,
+      dto.via ?? 'PHONE',
+    );
 
     const record = await this.checkOtp(
-      user.phone,
+      contact.target,
       dto.purpose,
       dto.otp,
       user.id,
@@ -602,6 +598,51 @@ export class AuthService {
       message: 'Step-up verification successful',
       data: { stepUpToken, expiresInSeconds: 5 * 60 },
     };
+  }
+
+  /**
+   * Where a step-up OTP goes. PHONE (default) works for every purpose.
+   * EMAIL (verified email only) is limited to CONTACT_CHANGE, so a user who
+   * lost their phone, or has only an email, can still change their details;
+   * bank and payout confirmations stay on the phone.
+   */
+  private resolveStepUpContact(
+    user: {
+      phone: string | null;
+      email: string | null;
+      isEmailVerified: boolean;
+    },
+    purpose: StepUpPurpose,
+    via: StepUpVia,
+  ): VerifiedContact {
+    if (via === 'EMAIL') {
+      if (purpose !== 'CONTACT_CHANGE') {
+        throw new BadRequestException(
+          'Email verification is only available for CONTACT_CHANGE. Use your phone.',
+        );
+      }
+      const email = normalizeEmail(user.email);
+      if (!email || !user.isEmailVerified) {
+        throw domainBadRequest(
+          DOMAIN_ERROR_CODES.OTP_EMAIL_MISSING,
+          'A verified email is required on your profile to send a verification OTP',
+        );
+      }
+      const contact: VerifiedContact = {
+        channel: OtpChannel.EMAIL,
+        target: email,
+      };
+      this.assertChannelAvailable(contact);
+      return contact;
+    }
+
+    if (!user.phone) {
+      throw domainBadRequest(
+        DOMAIN_ERROR_CODES.OTP_PHONE_MISSING,
+        'A phone number is required on your profile to send a verification OTP',
+      );
+    }
+    return { channel: OtpChannel.PHONE, target: user.phone };
   }
 
   verifyStepUpToken(userId: string, purpose: StepUpPurpose, token: string) {
@@ -911,7 +952,7 @@ export class AuthService {
     if (!stepUpToken) {
       throw domainBadRequest(
         DOMAIN_ERROR_CODES.STEP_UP_REQUIRED,
-        'Changing a verified phone or email needs a stepUpToken. Get one with POST /auth/step-up/send and /auth/step-up/verify (purpose CONTACT_CHANGE).',
+        'Changing a verified phone or email needs a stepUpToken. Get one with POST /auth/step-up/send and /auth/step-up/verify (purpose CONTACT_CHANGE, via PHONE or EMAIL).',
       );
     }
     this.verifyStepUpToken(user.id, 'CONTACT_CHANGE', stepUpToken);
