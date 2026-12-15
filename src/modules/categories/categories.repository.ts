@@ -90,6 +90,17 @@ export class CategoriesRepository {
     });
   }
 
+  /** Active categories with their parent, for the given ids. */
+  findActiveByIds(ids: string[]) {
+    return this.prisma.category.findMany({
+      where: { id: { in: ids }, isActive: true, deletedAt: null },
+      select: {
+        ...CATEGORY_SELECT,
+        parent: { select: { id: true, name: true, slug: true } },
+      },
+    });
+  }
+
   findActiveById(id: string) {
     return this.prisma.category.findFirst({
       where: { id, isActive: true, deletedAt: null },

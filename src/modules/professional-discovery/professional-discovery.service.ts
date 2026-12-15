@@ -22,7 +22,28 @@ export class ProfessionalDiscoveryService {
 
   async listProfessionals(filters: DiscoverProfessionalsDto) {
     const { items, total } = await this.repo.findApprovedProfessionals(filters);
+    const data = await this.withProfilePhotos(items);
 
+    return {
+      message: 'Professionals fetched successfully',
+      data,
+      meta: paginationMeta(filters.page, filters.limit, total),
+    };
+  }
+
+  /**
+   * Public profile cards (same shape as GET /professionals) for the given
+   * ids. Non-approved profiles are dropped; order is not preserved.
+   */
+  async getPublicCardsByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return [];
+    }
+    const items = await this.repo.findApprovedByIds(ids);
+    return this.withProfilePhotos(items);
+  }
+
+  private async withProfilePhotos<T extends { id: string }>(items: T[]) {
     // Batch-load profile card photos (1 query for all profiles on this page)
     const profileIds = items.map((p) => p.id);
     const photoLinks = await this.mediaRepo.findLinksByEntityIds(
@@ -36,7 +57,7 @@ export class ProfessionalDiscoveryService {
       photoMap.set(l.entityId, l);
     }
 
-    const data = await Promise.all(
+    return Promise.all(
       items.map(async (profile) => {
         const link = photoMap.get(profile.id);
         return {
@@ -47,12 +68,6 @@ export class ProfessionalDiscoveryService {
         };
       }),
     );
-
-    return {
-      message: 'Professionals fetched successfully',
-      data,
-      meta: paginationMeta(filters.page, filters.limit, total),
-    };
   }
 
   async getProfessionalBySlug(slug: string) {

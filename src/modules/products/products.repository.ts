@@ -583,6 +583,14 @@ export class ProductsRepository {
     } satisfies Prisma.ProductWhereInput;
   }
 
+  /** Public product cards for the given ids (order not preserved). */
+  findPublicByIds(ids: string[], visibleCategoryIds: string[]) {
+    return this.prisma.product.findMany({
+      where: this.publicProductWhere(visibleCategoryIds, { id: { in: ids } }),
+      select: publicProductListSelect,
+    });
+  }
+
   findPublicById(id: string, visibleCategoryIds: string[]) {
     return this.prisma.product.findFirst({
       where: this.publicProductWhere(visibleCategoryIds, { id }),

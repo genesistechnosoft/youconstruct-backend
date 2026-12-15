@@ -409,6 +409,24 @@ export class CategoriesService {
     return categories.map((category) => attach(category));
   }
 
+  /**
+   * Visible categories (with image and parent summary) for the given ids.
+   * Hidden categories are dropped; order is not preserved.
+   */
+  async getPublicByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return [];
+    }
+    const [categories, visibleIds] = await Promise.all([
+      this.categoriesRepository.findActiveByIds(ids),
+      this.getVisibleCategoryIds(),
+    ]);
+    const visible = new Set(visibleIds);
+    return this.withImagesList(
+      categories.filter((category) => visible.has(category.id)),
+    );
+  }
+
   async getVisibleCategoryIds(): Promise<string[]> {
     const cached = await this.redisCacheService.getJson<string[]>(
       VISIBLE_CATEGORY_IDS_CACHE_KEY,

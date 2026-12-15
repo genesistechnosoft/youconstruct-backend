@@ -49,6 +49,14 @@ export class BrandsRepository {
     });
   }
 
+  /** Active brands for the given ids (order not preserved). */
+  findActiveByIds(ids: string[]) {
+    return this.prisma.brand.findMany({
+      where: { id: { in: ids }, isActive: true, deletedAt: null },
+      select: BRAND_SELECT,
+    });
+  }
+
   findActiveBySlug(slug: string) {
     return this.prisma.brand.findFirst({
       where: { slug, isActive: true, deletedAt: null },

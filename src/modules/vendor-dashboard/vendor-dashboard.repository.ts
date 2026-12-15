@@ -20,6 +20,15 @@ const SALES_EXCLUDED: SubOrderStatus[] = [
   SubOrderStatus.REFUNDED,
 ];
 
+const PUBLIC_VENDOR_LIST_SELECT = {
+  id: true,
+  businessName: true,
+  slug: true,
+  bio: true,
+  city: true,
+  state: true,
+} satisfies Prisma.VendorProfileSelect;
+
 @Injectable()
 export class VendorDashboardRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -109,19 +118,26 @@ export class VendorDashboardRepository {
         skip,
         take,
         orderBy: [{ approvedAt: 'desc' }, { createdAt: 'desc' }],
-        select: {
-          id: true,
-          businessName: true,
-          slug: true,
-          bio: true,
-          city: true,
-          state: true,
-        },
+        select: PUBLIC_VENDOR_LIST_SELECT,
       }),
       this.prisma.vendorProfile.count({ where }),
     ]);
 
     return { items, total };
+  }
+
+  /** Approved public storefronts for the given ids (order not preserved). */
+  findPublicByIds(ids: string[]) {
+    return this.prisma.vendorProfile.findMany({
+      where: {
+        id: { in: ids },
+        deletedAt: null,
+        isApproved: true,
+        onboardingStatus: VendorOnboardingStatus.APPROVED,
+        slug: { not: null },
+      },
+      select: PUBLIC_VENDOR_LIST_SELECT,
+    });
   }
 
   async countActiveProductsByVendors(vendorIds: string[]) {

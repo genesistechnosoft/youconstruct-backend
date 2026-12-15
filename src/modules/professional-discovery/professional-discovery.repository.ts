@@ -94,6 +94,18 @@ export class ProfessionalDiscoveryRepository {
     return { items, total };
   }
 
+  /** Approved public profiles for the given ids (order not preserved). */
+  findApprovedByIds(ids: string[]) {
+    return this.prisma.professionalProfile.findMany({
+      where: {
+        id: { in: ids },
+        onboardingStatus: ProfessionalOnboardingStatus.APPROVED,
+        deletedAt: null,
+      },
+      select: PUBLIC_PROFILE_SELECT,
+    });
+  }
+
   findApprovedProfileBySlug(slug: string) {
     return this.prisma.professionalProfile.findFirst({
       where: {

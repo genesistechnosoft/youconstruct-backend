@@ -32,6 +32,30 @@ export class VendorDashboardService {
   async listPublic(query: PublicVendorListQueryDto) {
     const { items, total } =
       await this.vendorDashboardRepository.findPublicList(query);
+    const { take } = paginate(query.page, query.limit);
+
+    return {
+      message: 'Vendors fetched successfully',
+      data: await this.toPublicVendorCards(items),
+      meta: paginationMeta(query.page, take, total),
+    };
+  }
+
+  /**
+   * Public storefront cards (same shape as GET /vendors) for the given ids.
+   * Non-approved vendors are dropped; order is not preserved.
+   */
+  async getPublicCardsByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return [];
+    }
+    const items = await this.vendorDashboardRepository.findPublicByIds(ids);
+    return this.toPublicVendorCards(items);
+  }
+
+  private async toPublicVendorCards(
+    items: Awaited<ReturnType<VendorDashboardRepository['findPublicByIds']>>,
+  ) {
     const vendorIds = items.map((vendor) => vendor.id);
     const [logos, banners, productCounts] = await Promise.all([
       this.mediaService.getContextFilesForEntities(
@@ -46,23 +70,18 @@ export class VendorDashboardService {
       ),
       this.vendorDashboardRepository.countActiveProductsByVendors(vendorIds),
     ]);
-    const { take } = paginate(query.page, query.limit);
 
-    return {
-      message: 'Vendors fetched successfully',
-      data: items.map((vendor) => ({
-        id: vendor.id,
-        businessName: vendor.businessName,
-        slug: vendor.slug,
-        bio: vendor.bio,
-        city: vendor.city,
-        state: vendor.state,
-        logo: logos.get(vendor.id) ?? null,
-        banner: banners.get(vendor.id) ?? null,
-        activeProductCount: productCounts.get(vendor.id) ?? 0,
-      })),
-      meta: paginationMeta(query.page, take, total),
-    };
+    return items.map((vendor) => ({
+      id: vendor.id,
+      businessName: vendor.businessName,
+      slug: vendor.slug,
+      bio: vendor.bio,
+      city: vendor.city,
+      state: vendor.state,
+      logo: logos.get(vendor.id) ?? null,
+      banner: banners.get(vendor.id) ?? null,
+      activeProductCount: productCounts.get(vendor.id) ?? 0,
+    }));
   }
 
   async getDashboard(vendorId: string) {

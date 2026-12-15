@@ -46,6 +46,18 @@ export class BrandsService {
     return this.withLogos(brands);
   }
 
+  /**
+   * Public brand records with logo (same shape as GET /brands) for the given
+   * ids. Inactive brands are dropped; order is not preserved.
+   */
+  async getPublicByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return [];
+    }
+    const brands = await this.brandsRepository.findActiveByIds(ids);
+    return this.withLogos(brands);
+  }
+
   async findBySlug(slug: string) {
     const brand = await this.brandsRepository.findActiveBySlug(slug);
     if (!brand) {

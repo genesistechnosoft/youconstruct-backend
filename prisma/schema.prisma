@@ -797,6 +797,7 @@ model VendorProfile {
 
   @@index([onboardingStatus, createdAt])
   @@index([isApproved, deletedAt])
+  @@index([businessName(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("vendor_profiles")
 }
 
@@ -1029,6 +1030,8 @@ model ProfessionalProfile {
   createdAt         DateTime                     @default(now())
   updatedAt         DateTime                     @updatedAt
   deletedAt         DateTime?
+  /// Full-text search document, maintained by DB triggers (search migration).
+  searchVector      Unsupported("tsvector")?
 
   user       User                          @relation(fields: [userId], references: [id])
   categories ProfessionalProfileCategory[]
@@ -1038,6 +1041,8 @@ model ProfessionalProfile {
 
   @@index([onboardingStatus, createdAt])
   @@index([isApproved, deletedAt, approvedAt])
+  @@index([searchVector], type: Gin)
+  @@index([displayName(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("professional_profiles")
 }
 
@@ -1258,6 +1263,7 @@ model Category {
 
   @@index([parentId, isActive, deletedAt, sortOrder])
   @@index([isActive, deletedAt, sortOrder])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("categories")
 }
 
@@ -1274,6 +1280,7 @@ model Brand {
   products Product[]
 
   @@index([isActive, deletedAt, name])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("brands")
 }
 
@@ -1301,6 +1308,8 @@ model Product {
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
   deletedAt        DateTime?
+  /// Full-text search document, maintained by DB triggers (search migration).
+  searchVector     Unsupported("tsvector")?
 
   vendor             VendorProfile            @relation(fields: [vendorId], references: [id])
   category           Category                 @relation(fields: [categoryId], references: [id])
@@ -1321,6 +1330,8 @@ model Product {
   @@index([brandId, status, deletedAt])
   @@index([vendorId, deletedAt])
   @@index([createdAt])
+  @@index([searchVector], type: Gin)
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("products")
 }
 

@@ -8,5 +8,6 @@ import { ProfessionalDiscoveryService } from './professional-discovery.service';
   imports: [MediaModule],
   controllers: [ProfessionalDiscoveryController],
   providers: [ProfessionalDiscoveryService, ProfessionalDiscoveryRepository],
+  exports: [ProfessionalDiscoveryService],
 })
 export class ProfessionalDiscoveryModule {}

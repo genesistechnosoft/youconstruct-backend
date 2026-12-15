@@ -1530,6 +1530,23 @@ export class ProductsService {
   }
 
   /**
+   * Public browse cards (same shape as GET /products) for the given ids.
+   * Hidden products are dropped; order is not preserved.
+   */
+  async getPublicCardsByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return [];
+    }
+    const visibleCategoryIds =
+      await this.categoriesService.getVisibleCategoryIds();
+    const items = await this.productsRepository.findPublicByIds(
+      ids,
+      visibleCategoryIds,
+    );
+    return this.toBrowseCards(items);
+  }
+
+  /**
    * Products that first went live within the `catalog.newArrivalDays` window,
    * newest first. If none qualify, falls back to the latest live products
    * (meta.isFallback = true) so the section is never empty.
