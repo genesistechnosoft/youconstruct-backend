@@ -71,6 +71,65 @@ export class CouponsService {
       }));
   }
 
+  /**
+   * Public coupon cards for the given ids, platform and vendor scope. Coupons
+   * that cannot be used right now are dropped; order is not preserved.
+   */
+  async getPublicCardsByIds(ids: string[]) {
+    if (ids.length === 0) {
+      return [];
+    }
+    const coupons = await this.couponsRepository.findLiveByIds(
+      ids,
+      await this.getEnabledScopes(),
+    );
+    return coupons
+      .filter(
+        (coupon) =>
+          coupon.usageLimit == null || coupon._count.usages < coupon.usageLimit,
+      )
+      .map((coupon) => this.toFeaturedCard(coupon));
+  }
+
+  /** Coupons an admin can feature on the homepage, with their usage left. */
+  async listFeaturable(filters: {
+    search?: string;
+    scope?: CouponScope;
+    page?: number;
+    limit?: number;
+  }) {
+    const { scope, ...rest } = filters;
+    const enabled = await this.getEnabledScopes();
+    const { items, total } = await this.couponsRepository.listFeaturable({
+      ...rest,
+      scopes: scope ? enabled.filter((item) => item === scope) : enabled,
+    });
+    return {
+      items: items.map((coupon) => ({
+        ...this.toFeaturedCard(coupon),
+        startsAt: coupon.startsAt,
+        usageLimit: coupon.usageLimit,
+        remainingUses:
+          coupon.usageLimit == null
+            ? null
+            : Math.max(0, coupon.usageLimit - coupon._count.usages),
+      })),
+      total,
+    };
+  }
+
+  /** Coupon scopes currently switched on in platform settings. */
+  async getEnabledScopes(): Promise<CouponScope[]> {
+    const [platform, vendor] = await Promise.all([
+      this.platformSettings.getBoolean('coupons', 'platformCouponsEnabled'),
+      this.platformSettings.getBoolean('coupons', 'vendorCouponsEnabled'),
+    ]);
+    return [
+      ...(platform ? [CouponScope.PLATFORM] : []),
+      ...(vendor ? [CouponScope.VENDOR] : []),
+    ];
+  }
+
   async listAdmin(filters: CouponFiltersDto) {
     const { items, total } = await this.couponsRepository.list({
       scope: CouponScope.PLATFORM,
@@ -583,6 +642,27 @@ export class CouponsService {
     if (!enabled) {
       throw new ForbiddenException('Vendor coupons are disabled');
     }
+  }
+
+  private toFeaturedCard(
+    coupon: Awaited<ReturnType<CouponsRepository['findLiveByIds']>>[number],
+  ) {
+    return {
+      id: coupon.id,
+      code: coupon.code,
+      description: coupon.description,
+      scope: coupon.scope,
+      discountType: coupon.discountType,
+      discountValue: formatMoney(coupon.discountValue),
+      maxDiscountAmount: coupon.maxDiscountAmount
+        ? formatMoney(coupon.maxDiscountAmount)
+        : null,
+      minOrderAmount: coupon.minOrderAmount
+        ? formatMoney(coupon.minOrderAmount)
+        : null,
+      expiresAt: coupon.expiresAt,
+      vendor: coupon.vendor,
+    };
   }
 
   private serializeCoupon(

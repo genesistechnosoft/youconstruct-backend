@@ -7,6 +7,7 @@ import {
   CouponScope,
   CouponStatus,
   Prisma,
+  VendorOnboardingStatus,
 } from '../../../generated/prisma/client.js';
 import { paginate } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -31,6 +32,22 @@ export const COUPON_SELECT = {
   updatedAt: true,
   _count: { select: { usages: true } },
 } as const;
+
+const FEATURABLE_COUPON_SELECT = {
+  id: true,
+  code: true,
+  description: true,
+  scope: true,
+  discountType: true,
+  discountValue: true,
+  maxDiscountAmount: true,
+  minOrderAmount: true,
+  usageLimit: true,
+  startsAt: true,
+  expiresAt: true,
+  vendor: { select: { id: true, businessName: true, slug: true } },
+  _count: { select: { usages: true } },
+} satisfies Prisma.CouponSelect;
 
 @Injectable()
 export class CouponsRepository {
@@ -79,6 +96,55 @@ export class CouponsRepository {
         _count: { select: { usages: true } },
       },
     });
+  }
+
+  /** Live coupons for the given ids (order not preserved). */
+  findLiveByIds(ids: string[], scopes: CouponScope[]) {
+    const now = new Date();
+    return this.prisma.coupon.findMany({
+      where: {
+        ...this.featurableWhere(scopes, now),
+        id: { in: ids },
+        OR: [{ startsAt: null }, { startsAt: { lte: now } }],
+      },
+      select: FEATURABLE_COUPON_SELECT,
+    });
+  }
+
+  /** Active, unexpired coupons an admin may feature; includes future starts. */
+  async listFeaturable(filters: {
+    scopes: CouponScope[];
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const { skip, take } = paginate(filters.page, filters.limit);
+    const where: Prisma.CouponWhereInput = {
+      ...this.featurableWhere(filters.scopes, new Date()),
+      ...(filters.search && {
+        OR: [
+          { code: { contains: filters.search, mode: 'insensitive' } },
+          {
+            vendor: {
+              businessName: { contains: filters.search, mode: 'insensitive' },
+            },
+          },
+        ],
+      }),
+    };
+
+    const [items, total] = await Promise.all([
+      this.prisma.coupon.findMany({
+        where,
+        skip,
+        take,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        select: FEATURABLE_COUPON_SELECT,
+      }),
+      this.prisma.coupon.count({ where }),
+    ]);
+
+    return { items, total };
   }
 
   async list(filters: {
@@ -164,6 +230,30 @@ export class CouponsRepository {
       data,
       select: { id: true },
     });
+  }
+
+  private featurableWhere(scopes: CouponScope[], now: Date) {
+    return {
+      deletedAt: null,
+      status: CouponStatus.ACTIVE,
+      scope: { in: scopes },
+      AND: [
+        { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+        {
+          OR: [
+            { scope: CouponScope.PLATFORM },
+            {
+              vendor: {
+                deletedAt: null,
+                isApproved: true,
+                onboardingStatus: VendorOnboardingStatus.APPROVED,
+                slug: { not: null },
+              },
+            },
+          ],
+        },
+      ],
+    } satisfies Prisma.CouponWhereInput;
   }
 
   private statusFilter(

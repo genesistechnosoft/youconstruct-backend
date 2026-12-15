@@ -51,6 +51,7 @@ const PAYOUT_EVENTS = new Set<NotificationEventType>([
 
 const COUPON_EVENTS = new Set<NotificationEventType>([
   NotificationEventType.COUPON_CREATED,
+  NotificationEventType.COUPON_FEATURED,
 ]);
 
 const BULK_EVENTS = new Set<NotificationEventType>([

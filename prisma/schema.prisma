@@ -375,6 +375,7 @@ enum NotificationEventType {
   PAYOUT_COMPLETED
   PAYOUT_FAILED
   COUPON_CREATED
+  COUPON_FEATURED
   BULK_UPLOAD_COMPLETED
   BULK_UPLOAD_FAILED
   PROFESSIONAL_APPROVED
@@ -495,6 +496,7 @@ model User {
   reelEngagements         ReelEngagement[]
   homepageBannersCreated  HomepageBanner[]      @relation("HomepageBannerCreator")
   homepageBannersUpdated  HomepageBanner[]      @relation("HomepageBannerUpdater")
+  homepageSectionItems    HomepageSectionItem[]
   bulkProductUploads      BulkProductUpload[]
 
   @@map("users")
@@ -1956,6 +1958,36 @@ model HomepageBanner {
   @@index([isActive, sortOrder])
   @@index([startsAt, endsAt])
   @@map("homepage_banners")
+}
+
+enum HomepageSection {
+  FEATURED_PRODUCTS
+  FEATURED_VENDORS
+  FEATURED_PROFESSIONALS
+  EXCLUSIVE_COUPONS
+}
+
+/// Admin picks for a homepage section. Saving a section soft-deletes its
+/// current rows and inserts the new list, so old rows are the change history.
+/// Partial unique indexes on live rows (entity and sortOrder per section) are
+/// in the migration.
+model HomepageSectionItem {
+  id              String          @id @default(uuid())
+  section         HomepageSection
+  /// Product, vendor profile, professional profile or coupon id, by section.
+  entityId        String
+  sortOrder       Int
+  startsAt        DateTime?
+  endsAt          DateTime?
+  createdByUserId String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  deletedAt       DateTime?
+
+  createdBy User? @relation(fields: [createdByUserId], references: [id])
+
+  @@index([section, deletedAt, sortOrder])
+  @@map("homepage_section_items")
 }
 
 model BulkProductUpload {

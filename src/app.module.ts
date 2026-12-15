@@ -41,6 +41,7 @@ import { StorageModule } from './storage/storage.module';
 import { WishlistModule } from './modules/wishlist/wishlist.module';
 import { BulkUploadModule } from './modules/bulk-upload/bulk-upload.module';
 import { HomeModule } from './modules/home/home.module';
+import { HomepageSectionsModule } from './modules/homepage-sections/homepage-sections.module';
 import { ProfessionalCategoriesModule } from './modules/professional-categories/professional-categories.module';
 import { ProfessionalsModule } from './modules/professionals/professionals.module';
 import { ProfessionalProjectsModule } from './modules/professional-projects/professional-projects.module';
@@ -103,6 +104,7 @@ import { CommerceOtpModule } from './common/otp/commerce-otp.module';
     WishlistModule,
     BulkUploadModule,
     HomeModule,
+    HomepageSectionsModule,
     ProfessionalCategoriesModule,
     ProfessionalsModule,
     ProfessionalProjectsModule,
