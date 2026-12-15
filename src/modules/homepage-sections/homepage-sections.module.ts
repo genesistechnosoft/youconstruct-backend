@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { CouponsModule } from '../coupons/coupons.module';
 import { ProductsModule } from '../products/products.module';
 import { ProfessionalDiscoveryModule } from '../professional-discovery/professional-discovery.module';
@@ -10,7 +10,7 @@ import { HomepageSectionsService } from './homepage-sections.service';
 @Module({
   imports: [
     CouponsModule,
-    ProductsModule,
+    forwardRef(() => ProductsModule),
     ProfessionalDiscoveryModule,
     VendorDashboardModule,
   ],

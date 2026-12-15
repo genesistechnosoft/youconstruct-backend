@@ -1,7 +1,7 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { CategoriesModule } from '../categories/categories.module';
+import { HomepageSectionsModule } from '../homepage-sections/homepage-sections.module';
 import { MediaModule } from '../media/media.module';
-import { PlatformSettingsModule } from '../platform-settings/platform-settings.module';
 import { VendorStoreModule } from '../vendor-store/vendor-store.module';
 import {
   AdminProductsController,
@@ -17,7 +17,8 @@ import { ProductsService } from './products.service';
     MediaModule,
     VendorStoreModule,
     CategoriesModule,
-    PlatformSettingsModule,
+    // GET /products/featured reads the curated list.
+    forwardRef(() => HomepageSectionsModule),
   ],
   controllers: [
     ProductsController,

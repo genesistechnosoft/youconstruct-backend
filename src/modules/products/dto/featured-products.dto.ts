@@ -9,11 +9,11 @@ import {
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
-export class NewArrivalsDto {
+export class FeaturedProductsDto {
   @ApiPropertyOptional({
     type: [String],
     isArray: true,
-    description: 'Only new arrivals in these categories (max 50).',
+    description: 'Only featured products in these categories (max 50).',
     example: ['a1b2c3d4-e5f6-7890-abcd-ef1234567890'],
   })
   @IsOptional()
@@ -29,7 +29,7 @@ export class NewArrivalsDto {
   categoryIds?: string[];
 
   @ApiPropertyOptional({
-    description: 'Only new arrivals of this brand.',
+    description: 'Only featured products of this brand.',
     example: 'b1c2d3e4-f5a6-7890-abcd-ef1234567890',
   })
   @IsOptional()

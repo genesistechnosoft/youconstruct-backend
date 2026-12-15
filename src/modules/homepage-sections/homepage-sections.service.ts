@@ -8,9 +8,10 @@ import {
   ProfessionalOnboardingStatus,
   VendorOnboardingStatus,
 } from '../../../generated/prisma/client.js';
-import { paginationMeta } from '../../common/utils/pagination.util';
+import { paginate, paginationMeta } from '../../common/utils/pagination.util';
 import { CouponsService } from '../coupons/coupons.service';
 import { NotificationEmitterService } from '../notifications/notification-emitter.service';
+import { FeaturedProductsDto } from '../products/dto/featured-products.dto';
 import { ProductsService } from '../products/products.service';
 import { ProfessionalDiscoveryService } from '../professional-discovery/professional-discovery.service';
 import { VendorDashboardService } from '../vendor-dashboard/vendor-dashboard.service';
@@ -77,17 +78,9 @@ export class HomepageSectionsService {
    * automatically to SECTION_MIN_ITEMS. Coupons are never topped up.
    */
   async getPublicSections() {
-    const now = new Date();
     const items = await this.homepageSectionsRepository.findItems();
-    const picksOf = (section: HomepageSection): SectionPicks => {
-      const saved = items.filter((item) => item.section === section);
-      return {
-        savedIds: saved.map((item) => item.entityId),
-        currentIds: saved
-          .filter((item) => this.windowIssue(item, now) === null)
-          .map((item) => item.entityId),
-      };
-    };
+    const picksOf = (section: HomepageSection) =>
+      this.toPicks(items.filter((item) => item.section === section));
     const couponIds = picksOf(HomepageSection.EXCLUSIVE_COUPONS).currentIds;
 
     const [
@@ -109,6 +102,40 @@ export class HomepageSectionsService {
       featuredVendors,
       featuredProfessionals,
       exclusiveCoupons: this.inOrder(exclusiveCoupons, couponIds),
+    };
+  }
+
+  /**
+   * Public listing behind the homepage section: the same cards in the same
+   * order, filtered and paginated. If none match, falls back to the latest
+   * live products (meta.isFallback = true) so the page is never empty.
+   */
+  async listFeaturedProducts(filters: FeaturedProductsDto) {
+    const { categoryIds, brandId, page, limit } = filters;
+    const items = await this.homepageSectionsRepository.findItems(
+      HomepageSection.FEATURED_PRODUCTS,
+    );
+    const featured = (
+      await this.getFeaturedProducts(this.toPicks(items))
+    ).filter(
+      (card) =>
+        (!categoryIds || categoryIds.includes(card.categoryId)) &&
+        (!brandId || card.brandId === brandId),
+    );
+
+    const isFallback = featured.length === 0;
+    const { skip, take } = paginate(page, limit);
+    const { cards, total } = isFallback
+      ? await this.productsService.getLatestCards(filters)
+      : {
+          cards: featured.slice(skip, skip + take),
+          total: featured.length,
+        };
+
+    return {
+      message: 'Featured products fetched successfully',
+      data: cards,
+      meta: { ...paginationMeta(page, limit, total), isFallback },
     };
   }
 
@@ -200,6 +227,16 @@ export class HomepageSectionsService {
   }
 
   // ---- Public sections ----
+
+  private toPicks(saved: SectionItem[]): SectionPicks {
+    const now = new Date();
+    return {
+      savedIds: saved.map((item) => item.entityId),
+      currentIds: saved
+        .filter((item) => this.windowIssue(item, now) === null)
+        .map((item) => item.entityId),
+    };
+  }
 
   private getFeaturedProducts(picks: SectionPicks) {
     return this.withAutoFill(

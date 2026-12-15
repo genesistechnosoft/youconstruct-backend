@@ -386,7 +386,6 @@ export interface BrowseProductFilters {
   sortBy?: 'createdAt' | 'price' | 'publishedAt';
   sortOrder?: 'asc' | 'desc';
   /** Only products that first went live at or after this time. */
-  publishedSince?: Date;
   page?: number;
   limit?: number;
   visibleCategoryIds: string[];
@@ -488,9 +487,6 @@ export class ProductsRepository {
       OR: [{ brandId: null }, { brand: { isActive: true, deletedAt: null } }],
       ...(filters.vendorId && { vendorId: filters.vendorId }),
       ...(filters.brandId && { brandId: filters.brandId }),
-      ...(filters.publishedSince && {
-        publishedAt: { gte: filters.publishedSince },
-      }),
       ...(filters.search && {
         name: { contains: filters.search, mode: 'insensitive' },
       }),

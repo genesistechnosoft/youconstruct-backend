@@ -32,6 +32,7 @@ import { PlatformRole, Roles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/types/auth-user.type';
 import { requireVendorEntityId } from '../../common/utils/active-context.util';
 import { PERMISSIONS } from '../rbac/permissions.constants';
+import { HomepageSectionsService } from '../homepage-sections/homepage-sections.service';
 import { LinkMediaDto } from '../media/dto/link-media.dto';
 import { ReorderMediaLinksDto } from '../media/dto/reorder-media-links.dto';
 import { AdminProductFiltersDto } from './dto/admin-product-filters.dto';
@@ -50,14 +51,17 @@ import { SetAttributesDto } from './dto/set-attributes.dto';
 import { UpdateInventoryDto } from './dto/update-inventory.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
-import { NewArrivalsDto } from './dto/new-arrivals.dto';
+import { FeaturedProductsDto } from './dto/featured-products.dto';
 import { ProductsService } from './products.service';
 
 @ApiTags('Products')
 @Public()
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(
+    private readonly productsService: ProductsService,
+    private readonly homepageSectionsService: HomepageSectionsService,
+  ) {}
 
   @Get()
   @Throttle({ default: { limit: 60, ttl: 60000 } })
@@ -67,16 +71,16 @@ export class ProductsController {
     return this.productsService.browseProducts(filters);
   }
 
-  @Get('new-arrivals')
+  @Get('featured')
   @Throttle({ default: { limit: 60, ttl: 60000 } })
   @HttpCode(200)
   @ApiOperation({
-    summary: 'New arrivals',
+    summary: 'Featured products',
     description:
-      'Active products that first went live within the admin-set window (catalog.newArrivalDays, default 30), newest first. Falls back to the latest live products when none qualify (meta.isFallback).',
+      'The full homepage featured list: admin picks in their order, topped up automatically. Falls back to the latest live products when none match the filters (meta.isFallback).',
   })
-  getNewArrivals(@Query() filters: NewArrivalsDto) {
-    return this.productsService.getNewArrivals(filters);
+  getFeaturedProducts(@Query() filters: FeaturedProductsDto) {
+    return this.homepageSectionsService.listFeaturedProducts(filters);
   }
 
   @Get('by-slug/:slug')

@@ -1305,7 +1305,7 @@ model Product {
   catalogDraft     Json?
   version          Int           @default(1)
   /// First time the product went live (first admin approval). Never moved by
-  /// unpublish/re-approve or content review. Drives "new arrivals".
+  /// unpublish/re-approve or content review. Orders "latest products".
   publishedAt      DateTime?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
