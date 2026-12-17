@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsDateString,
   IsInt,
   IsOptional,
@@ -9,6 +10,7 @@ import {
   Min,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ToStringArray } from '../../../common/utils/array-transform.util';
 
 export class VendorAnalyticsQueryDto {
   @ApiPropertyOptional({ example: '2026-07-01' })
@@ -27,6 +29,18 @@ export class PublicVendorListQueryDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    description:
+      'Stores with an active product in any of these categories (exact match).',
+  })
+  @IsOptional()
+  @ToStringArray()
+  @IsUUID(undefined, { each: true })
+  @ArrayMaxSize(50)
+  categoryIds?: string[];
 
   @ApiPropertyOptional({ format: 'uuid', description: 'City id' })
   @IsOptional()

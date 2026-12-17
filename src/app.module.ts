@@ -46,6 +46,7 @@ import { ProfessionalCategoriesModule } from './modules/professional-categories/
 import { ProfessionalsModule } from './modules/professionals/professionals.module';
 import { ProfessionalProjectsModule } from './modules/professional-projects/professional-projects.module';
 import { EnquiriesModule } from './modules/enquiries/enquiries.module';
+import { VendorEnquiriesModule } from './modules/vendor-enquiries/vendor-enquiries.module';
 import { ReelsModule } from './modules/reels/reels.module';
 import { ProfessionalDiscoveryModule } from './modules/professional-discovery/professional-discovery.module';
 import { SearchModule } from './modules/search/search.module';
@@ -113,6 +114,7 @@ import { CommerceOtpModule } from './common/otp/commerce-otp.module';
     ProfessionalDiscoveryModule,
     SearchModule,
     EnquiriesModule,
+    VendorEnquiriesModule,
     LocationsModule,
   ],
   controllers: [AppController],

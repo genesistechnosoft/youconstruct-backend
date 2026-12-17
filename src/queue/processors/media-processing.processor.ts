@@ -35,7 +35,10 @@ export class MediaProcessingProcessor extends WorkerHost {
         throw new Error('Media not found for processing');
       }
 
-      const buffer = await this.storageService.getObject(media.originalKey);
+      const buffer = await this.storageService.getObject(
+        media.originalKey,
+        media.bucket,
+      );
       if (job.name === MediaProcessingJobType.IMAGE_COMPRESS) {
         const optimizedKey = this.variantKey(
           media.originalKey,
@@ -50,6 +53,7 @@ export class MediaProcessingProcessor extends WorkerHost {
           optimizedKey,
           optimized,
           'image/webp',
+          { bucket: media.bucket },
         );
         await this.mediaRepository.updateMedia(media.id, { optimizedKey });
       }
@@ -68,6 +72,7 @@ export class MediaProcessingProcessor extends WorkerHost {
           thumbnailKey,
           thumbnail,
           'image/webp',
+          { bucket: media.bucket },
         );
         await this.mediaRepository.updateMedia(media.id, { thumbnailKey });
       }

@@ -28,6 +28,7 @@ import {
   ShippingMethodType,
   ShippingUnitType,
   SubOrderStatus,
+  VendorEnquiryStatus,
   VendorOnboardingStatus,
 } from '../../../generated/prisma/client.js';
 import {
@@ -80,6 +81,7 @@ export class MetaService {
           ),
           professionalContentStatus: this.options(ProfessionalContentStatus),
           budgetRange: this.options(BudgetRange),
+          vendorEnquiryStatus: this.options(VendorEnquiryStatus),
         },
         transitions: {
           vendorSubOrder: VENDOR_SUB_ORDER_TRANSITIONS,

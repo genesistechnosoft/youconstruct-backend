@@ -1,17 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import {
   EnquiryStatus,
-  PermissionScope,
   Prisma,
   ProfessionalOnboardingStatus,
-  RoleKind,
-  TeamMemberStatus,
 } from '../../../generated/prisma/client.js';
 import { DOMAIN_ERROR_CODES } from '../../common/errors/domain-error-code';
 import { domainConflict } from '../../common/errors/domain-exception';
 import { paginate } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
-import { PERMISSIONS } from '../rbac/permissions.constants';
 import {
   AdminEnquiryFiltersDto,
   CustomerEnquiryFiltersDto,
@@ -66,37 +62,6 @@ export class EnquiriesRepository {
       },
       select: { id: true, userId: true },
     });
-  }
-
-  /** Active team members (owner included) who may manage enquiries. */
-  async findManagerUserIds(professionalId: string) {
-    const members = await this.prisma.teamMember.findMany({
-      where: {
-        scope: PermissionScope.PROFESSIONAL,
-        scopeEntityId: professionalId,
-        status: TeamMemberStatus.ACTIVE,
-        deletedAt: null,
-        user: { isActive: true, deletedAt: null },
-        customRole: {
-          deletedAt: null,
-          OR: [
-            { kind: RoleKind.OWNER },
-            {
-              rolePermissions: {
-                some: {
-                  permission: {
-                    scope: PermissionScope.PROFESSIONAL,
-                    key: PERMISSIONS.PROFESSIONAL.ENQUIRIES_MANAGE,
-                  },
-                },
-              },
-            },
-          ],
-        },
-      },
-      select: { userId: true },
-    });
-    return members.map((member) => member.userId);
   }
 
   findCustomer(id: string) {

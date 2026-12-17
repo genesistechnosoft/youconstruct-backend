@@ -203,6 +203,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
       returns: true,
       professional: true,
       reels: true,
+      vendorEnquiries: true,
     },
     isEditable: true,
     isPublic: false,

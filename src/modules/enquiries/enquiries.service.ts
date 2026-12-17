@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   EnquiryStatus,
   NotificationEventType,
+  PermissionScope,
 } from '../../../generated/prisma/client.js';
 import { DOMAIN_ERROR_CODES } from '../../common/errors/domain-error-code';
 import {
@@ -11,6 +12,8 @@ import {
 import { paginationMeta } from '../../common/utils/pagination.util';
 import { NotificationEmitterService } from '../notifications/notification-emitter.service';
 import { ProfessionalsService } from '../professionals/professionals.service';
+import { PERMISSIONS } from '../rbac/permissions.constants';
+import { RbacService } from '../rbac/rbac.service';
 import { CreateEnquiryDto } from './dto/create-enquiry.dto';
 import {
   AdminEnquiryFiltersDto,
@@ -35,6 +38,7 @@ export class EnquiriesService {
     private readonly repo: EnquiriesRepository,
     private readonly professionalsService: ProfessionalsService,
     private readonly notifications: NotificationEmitterService,
+    private readonly rbacService: RbacService,
   ) {}
 
   // ── Customer ───────────────────────────────────────────────────────────────
@@ -154,7 +158,11 @@ export class EnquiriesService {
     enquiryId: string,
   ) {
     try {
-      const managerIds = await this.repo.findManagerUserIds(professional.id);
+      const managerIds = await this.rbacService.findMemberUserIds(
+        PermissionScope.PROFESSIONAL,
+        [professional.id],
+        PERMISSIONS.PROFESSIONAL.ENQUIRIES_MANAGE,
+      );
       for (const userId of new Set([professional.userId, ...managerIds])) {
         // No contact details in the body: it may go out over SMS.
         this.notifications.emit({
