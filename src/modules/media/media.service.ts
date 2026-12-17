@@ -13,6 +13,7 @@ import { extname } from 'node:path';
 import sharp from 'sharp';
 import {
   MediaAccessLevel,
+  MediaBucket,
   MediaContext,
   MediaEntityType,
   MediaFileType,
@@ -48,6 +49,16 @@ const DOCUMENT_MIME_TYPES = new Set(['application/pdf']);
 const IMAGE_LIMIT_BYTES = 10 * 1024 * 1024;
 const VIDEO_LIMIT_BYTES = 200 * 1024 * 1024;
 const DOCUMENT_LIMIT_BYTES = 20 * 1024 * 1024;
+
+/** A linked file as shown to people allowed to see it. */
+export interface MediaAttachment {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+  thumbnailUrl: string | null;
+}
 
 export interface MediaOwner {
   ownerType: MediaOwnerType;
@@ -198,19 +209,24 @@ export class MediaService {
     });
   }
 
+  /** Stored in the private bucket: only reachable through short-lived links. */
   async uploadPrivateDocument(
     userId: string,
     owner: MediaOwner,
     file: Express.Multer.File | undefined,
     keyPrefix: string,
+    imagesOnly = false,
   ) {
     return this.uploadMedia({
       userId,
       owner,
       file,
       accessLevel: MediaAccessLevel.PRIVATE,
+      bucket: MediaBucket.PRIVATE,
       keyPrefix,
-      allowedFileTypes: [MediaFileType.DOCUMENT, MediaFileType.IMAGE],
+      allowedFileTypes: imagesOnly
+        ? [MediaFileType.IMAGE]
+        : [MediaFileType.DOCUMENT, MediaFileType.IMAGE],
     });
   }
 
@@ -228,7 +244,11 @@ export class MediaService {
       throw new NotFoundException('Document not found');
     }
 
-    return this.storageService.getUrl(media.originalKey, media.accessLevel);
+    return this.storageService.getUrl(
+      media.originalKey,
+      media.accessLevel,
+      media.bucket,
+    );
   }
 
   async listVendorFolders(vendorProfileId: string) {
@@ -1209,33 +1229,72 @@ export class MediaService {
     };
   }
 
+  /** Links follow the file's bucket, which stays internal to the API. */
   async withUrls<
     T extends {
       originalKey: string;
       optimizedKey: string | null;
       thumbnailKey: string | null;
       accessLevel: MediaAccessLevel;
+      bucket?: MediaBucket;
     },
   >(media: T) {
+    const { bucket, ...rest } = media;
     return {
-      ...media,
+      ...rest,
       originalUrl: await this.storageService.getUrl(
         media.originalKey,
         media.accessLevel,
+        bucket,
       ),
       optimizedUrl: media.optimizedKey
         ? await this.storageService.getUrl(
             media.optimizedKey,
             media.accessLevel,
+            bucket,
           )
         : null,
       thumbnailUrl: media.thumbnailKey
         ? await this.storageService.getUrl(
             media.thumbnailKey,
             media.accessLevel,
+            bucket,
           )
         : null,
     };
+  }
+
+  /** Every file linked to each entity, in order, including ones still processing. */
+  async getAttachmentsForEntities(
+    entityType: MediaEntityType,
+    entityIds: string[],
+  ): Promise<Map<string, MediaAttachment[]>> {
+    const links = await this.mediaRepository.findLinksByEntityIds(
+      entityType,
+      entityIds,
+      undefined,
+      false,
+    );
+    const result = new Map<string, MediaAttachment[]>(
+      entityIds.map((id) => [id, []]),
+    );
+    for (const { entityId, media } of links) {
+      const file = await this.withUrls(media);
+      result.get(entityId)?.push({
+        id: file.id,
+        fileName: file.originalName,
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        url: file.optimizedUrl ?? file.originalUrl,
+        thumbnailUrl: file.thumbnailUrl,
+      });
+    }
+    return result;
+  }
+
+  /** Cleans up uploads that ended up unused. Files still linked are kept. */
+  async discardUnlinkedMedia(mediaIds: string[]) {
+    await this.softDeleteUnlinkedMedia(mediaIds);
   }
 
   private async uploadMedia(input: {
@@ -1244,6 +1303,8 @@ export class MediaService {
     file: Express.Multer.File | undefined;
     folderId?: string;
     accessLevel: MediaAccessLevel;
+    /** Defaults to PUBLIC. */
+    bucket?: MediaBucket;
     keyPrefix: string;
     allowedFileTypes: MediaFileType[];
   }) {
@@ -1285,6 +1346,7 @@ export class MediaService {
       originalKey,
       input.file.buffer,
       input.file.mimetype,
+      { bucket: input.bucket },
     );
 
     const media = await this.mediaRepository.createMedia({
@@ -1301,6 +1363,7 @@ export class MediaService {
       storageDriver: this.storageService.driver,
       originalKey,
       accessLevel: input.accessLevel,
+      bucket: input.bucket,
       processingStatus:
         fileType === MediaFileType.IMAGE
           ? MediaProcessingStatus.PROCESSING
@@ -1562,12 +1625,15 @@ export class MediaService {
     originalKey: string;
     optimizedKey: string | null;
     thumbnailKey: string | null;
+    bucket: MediaBucket;
   }) {
     const keys = [
       media.originalKey,
       media.optimizedKey,
       media.thumbnailKey,
     ].filter((key): key is string => Boolean(key));
-    await Promise.all(keys.map((key) => this.storageService.deleteObject(key)));
+    await Promise.all(
+      keys.map((key) => this.storageService.deleteObject(key, media.bucket)),
+    );
   }
 }

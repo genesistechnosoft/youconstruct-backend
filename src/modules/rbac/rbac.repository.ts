@@ -13,7 +13,7 @@ import {
   TeamMemberStatus,
 } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service';
-import { OWNER_ROLE_NAME } from './permissions.constants';
+import { OWNER_ROLE_NAME, type PermissionKey } from './permissions.constants';
 
 type DbClient = Prisma.TransactionClient | PrismaService;
 
@@ -136,6 +136,36 @@ export class RbacRepository {
       },
       select: MEMBERSHIP_SELECT,
     });
+  }
+
+  /** Active members of these entities (owners included) who hold a permission. */
+  async findMemberUserIds(
+    scope: PermissionScope,
+    scopeEntityIds: string[],
+    permissionKey: PermissionKey,
+  ) {
+    const members = await this.prisma.teamMember.findMany({
+      where: {
+        scope,
+        scopeEntityId: { in: scopeEntityIds },
+        status: TeamMemberStatus.ACTIVE,
+        deletedAt: null,
+        user: { isActive: true, deletedAt: null },
+        customRole: {
+          deletedAt: null,
+          OR: [
+            { kind: RoleKind.OWNER },
+            {
+              rolePermissions: {
+                some: { permission: { scope, key: permissionKey } },
+              },
+            },
+          ],
+        },
+      },
+      select: { userId: true },
+    });
+    return members.map((member) => member.userId);
   }
 
   findCustomRoleById(customRoleId: string) {

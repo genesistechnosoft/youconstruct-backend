@@ -114,6 +114,16 @@ enum EnquiryStatus {
   CLOSED
 }
 
+/// VENDOR_SELECTED, CLOSED and REMOVED are final (an admin may still remove).
+enum VendorEnquiryStatus {
+  OPEN
+  VENDOR_SELECTED
+  /// Closed by the customer without selecting a vendor.
+  CLOSED
+  /// Taken down by an admin; hidden from vendors.
+  REMOVED
+}
+
 enum BudgetRange {
   UNDER_5_LAKH
   LAKH_5_TO_10
@@ -291,6 +301,10 @@ enum MediaEntityType {
   HOMEPAGE_BANNER
   RETURN_REQUEST
   REEL
+  /// Photos on a customer's enquiry to vendors (private bucket).
+  VENDOR_ENQUIRY
+  /// Quotation file; entityId is the vendor_enquiry_recipients id (private bucket).
+  VENDOR_QUOTATION
   /// User profile photo (MediaContext.PROFILE_PHOTO). Uploaded, or imported from Google later.
   USER
 }
@@ -389,6 +403,11 @@ enum NotificationEventType {
   REEL_REJECTED
   REEL_REMOVED
   ENQUIRY_RECEIVED
+  VENDOR_ENQUIRY_RECEIVED
+  VENDOR_QUOTATION_RECEIVED
+  VENDOR_QUOTATION_SELECTED
+  VENDOR_QUOTATION_NOT_SELECTED
+  VENDOR_ENQUIRY_REMOVED
 }
 
 enum NotificationDeliveryStatus {
@@ -460,6 +479,8 @@ model User {
 
   addresses               Address[]
   professionalEnquiries   ProfessionalEnquiry[]
+  vendorEnquiries         VendorEnquiry[]       @relation("VendorEnquiryCustomer")
+  vendorEnquiriesRemoved  VendorEnquiry[]       @relation("VendorEnquiryRemover")
   refreshTokens           RefreshToken[]
   otpVerifications        OtpVerification[]
   kycDocuments            KycDocument[]
@@ -796,6 +817,7 @@ model VendorProfile {
   bulkUploads    BulkProductUpload[]
   returnRequests ReturnRequest[]
   reels          Reel[]
+  enquiries      VendorEnquiryRecipient[]
 
   @@index([onboardingStatus, createdAt])
   @@index([isApproved, deletedAt])
@@ -1139,6 +1161,56 @@ model ProfessionalEnquiry {
   @@index([customerId, deletedAt, createdAt])
   @@index([status, deletedAt, createdAt])
   @@map("professional_enquiries")
+}
+
+/// A customer's request for quotations from the vendors they picked.
+model VendorEnquiry {
+  id              String              @id @default(uuid())
+  customerId      String
+  contactName     String
+  contactPhone    String              @db.VarChar(20)
+  details         String?             @db.VarChar(2000)
+  addressLine     String?             @db.VarChar(300)
+  cityId          String
+  pincode         String              @db.VarChar(6)
+  status          VendorEnquiryStatus @default(OPEN)
+  closedAt        DateTime?
+  removedAt       DateTime?
+  removedByUserId String?
+  removalReason   String?             @db.VarChar(500)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  customer   User                     @relation("VendorEnquiryCustomer", fields: [customerId], references: [id])
+  removedBy  User?                    @relation("VendorEnquiryRemover", fields: [removedByUserId], references: [id])
+  city       City                     @relation(fields: [cityId], references: [id])
+  recipients VendorEnquiryRecipient[]
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@map("vendor_enquiries")
+}
+
+/// One picked vendor and their quotation. A partial unique index allows only
+/// one row per enquiry with selectedAt set.
+model VendorEnquiryRecipient {
+  id            String    @id @default(uuid())
+  enquiryId     String
+  vendorId      String
+  quotedAmount  Decimal?  @db.Decimal(12, 2)
+  quotationNote String?   @db.VarChar(1000)
+  /// When the current quotation was sent; null until the vendor quotes.
+  quotedAt      DateTime?
+  selectedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  enquiry VendorEnquiry @relation(fields: [enquiryId], references: [id])
+  vendor  VendorProfile @relation(fields: [vendorId], references: [id])
+
+  @@unique([enquiryId, vendorId])
+  @@index([vendorId, createdAt])
+  @@map("vendor_enquiry_recipients")
 }
 
 // ─────────────────────────────────────────────
@@ -2228,6 +2300,7 @@ model City {
   pincodes Pincode[]
 
   addresses            Address[]
+  vendorEnquiries      VendorEnquiry[]
   vendorProfiles       VendorProfile[]
   professionalProfiles ProfessionalProfile[]
 

@@ -90,6 +90,7 @@ export class VendorDashboardRepository {
 
   async findPublicList(filters: {
     search?: string;
+    categoryIds?: string[];
     cityId?: string;
     stateId?: string;
     page?: number;
@@ -103,6 +104,15 @@ export class VendorDashboardRepository {
       slug: { not: null },
       ...(filters.search && {
         businessName: { contains: filters.search, mode: 'insensitive' },
+      }),
+      ...(filters.categoryIds && {
+        products: {
+          some: {
+            categoryId: { in: filters.categoryIds },
+            status: ProductStatus.ACTIVE,
+            deletedAt: null,
+          },
+        },
       }),
       ...(filters.cityId && { cityId: filters.cityId }),
       ...(filters.stateId && { city: { stateId: filters.stateId } }),

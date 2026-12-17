@@ -31,7 +31,11 @@ import {
   ListTeamMembersDto,
   TeamMemberSortBy,
 } from './dto/list-team-query.dto';
-import { OWNER_ROLE_NAME, PERMISSIONS } from './permissions.constants';
+import {
+  OWNER_ROLE_NAME,
+  PERMISSIONS,
+  type PermissionKey,
+} from './permissions.constants';
 import { RbacRepository } from './rbac.repository';
 import { SecurityAuditService } from './security-audit.service';
 
@@ -228,6 +232,19 @@ export class RbacService {
     );
 
     return rows.length === uniqueKeys.length;
+  }
+
+  /** Who to notify: active members of these entities who hold a permission. */
+  findMemberUserIds(
+    scope: PermissionScope,
+    scopeEntityIds: string[],
+    permissionKey: PermissionKey,
+  ) {
+    return this.rbacRepository.findMemberUserIds(
+      scope,
+      scopeEntityIds,
+      permissionKey,
+    );
   }
 
   async hasPermissions(

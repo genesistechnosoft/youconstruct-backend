@@ -22,6 +22,7 @@ type EventToggles = {
   returns?: boolean;
   professional?: boolean;
   reels?: boolean;
+  vendorEnquiries?: boolean;
 };
 
 const ORDER_EVENTS = new Set<NotificationEventType>([
@@ -84,6 +85,14 @@ const REEL_EVENTS = new Set<NotificationEventType>([
   NotificationEventType.REEL_REMOVED,
 ]);
 
+const VENDOR_ENQUIRY_EVENTS = new Set<NotificationEventType>([
+  NotificationEventType.VENDOR_ENQUIRY_RECEIVED,
+  NotificationEventType.VENDOR_QUOTATION_RECEIVED,
+  NotificationEventType.VENDOR_QUOTATION_SELECTED,
+  NotificationEventType.VENDOR_QUOTATION_NOT_SELECTED,
+  NotificationEventType.VENDOR_ENQUIRY_REMOVED,
+]);
+
 function isEventToggled(
   eventType: NotificationEventType,
   toggles: EventToggles,
@@ -97,6 +106,9 @@ function isEventToggled(
   if (RETURN_EVENTS.has(eventType)) return toggles.returns !== false;
   if (PROFESSIONAL_EVENTS.has(eventType)) return toggles.professional !== false;
   if (REEL_EVENTS.has(eventType)) return toggles.reels !== false;
+  if (VENDOR_ENQUIRY_EVENTS.has(eventType)) {
+    return toggles.vendorEnquiries !== false;
+  }
   return true;
 }
 

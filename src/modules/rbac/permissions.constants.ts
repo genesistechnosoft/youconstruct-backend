@@ -17,6 +17,8 @@ export const PERMISSIONS = {
     ROLES_MANAGE: 'roles:manage',
     REELS_MODERATE: 'reels:moderate',
     LOCATIONS_MANAGE: 'locations:manage',
+    VENDOR_ENQUIRIES_VIEW: 'vendor-enquiries:view',
+    VENDOR_ENQUIRIES_MANAGE: 'vendor-enquiries:manage',
   },
   VENDOR: {
     PRODUCTS_VIEW: 'products:view',
@@ -39,6 +41,7 @@ export const PERMISSIONS = {
     ROLES_MANAGE: 'roles:manage',
     REELS_VIEW: 'reels:view',
     REELS_MANAGE: 'reels:manage',
+    ENQUIRIES_MANAGE: 'enquiries:manage',
   },
   PROFESSIONAL: {
     PROFILE_VIEW: 'profile:view',
@@ -206,6 +209,23 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     description: 'Add, rename and disable cities, and correct pincodes',
     isElevated: false,
   },
+  {
+    key: PERMISSIONS.ADMIN.VENDOR_ENQUIRIES_VIEW,
+    name: 'View Vendor Enquiries',
+    group: 'Vendor Enquiries',
+    scope: PermissionScope.ADMIN,
+    description:
+      'View customer enquiries to vendors, with contact details and quotations',
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.ADMIN.VENDOR_ENQUIRIES_MANAGE,
+    name: 'Manage Vendor Enquiries',
+    group: 'Vendor Enquiries',
+    scope: PermissionScope.ADMIN,
+    description: 'Remove spam or abusive customer enquiries',
+    isElevated: false,
+  },
 
   // ── VENDOR ─────────────────────────────────────────────
   {
@@ -367,6 +387,15 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     group: 'Reels',
     scope: PermissionScope.VENDOR,
     description: 'Upload, edit and delete store reels',
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.VENDOR.ENQUIRIES_MANAGE,
+    name: 'Manage Enquiries',
+    group: 'Enquiries',
+    scope: PermissionScope.VENDOR,
+    description:
+      'View customer enquiries and contact details, and send quotations',
     isElevated: false,
   },
 
