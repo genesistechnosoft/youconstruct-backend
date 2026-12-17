@@ -8,7 +8,7 @@ import {
   ShippingMethodType,
   ShippingUnitType,
 } from '../../../generated/prisma/client.js';
-import { haversineKm } from '../../common/utils/haversine.util';
+import { approxRoadKm } from '../../common/utils/haversine.util';
 import { allocateByShare } from '../../common/utils/money.util';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { OrdersRepository } from './orders.repository';
@@ -400,7 +400,7 @@ export class ShippingQuoteService {
             'Latitude and longitude are required for distance-based shipping',
           );
         }
-        const distanceKm = haversineKm(
+        const distanceKm = approxRoadKm(
           ctx.vendorGeo.latitude,
           ctx.vendorGeo.longitude,
           ctx.address.latitude,
@@ -409,8 +409,10 @@ export class ShippingQuoteService {
         if (rule.freeWithinKm != null && distanceKm <= rule.freeWithinKm) {
           return { amount: new Prisma.Decimal(0), distanceKm };
         }
+        // Past the free radius the per-km rate covers the whole distance.
+        const ratePerKm = rule.chargeBeyondKm ?? new Prisma.Decimal(0);
         return {
-          amount: rule.chargeBeyondKm ?? new Prisma.Decimal(0),
+          amount: ratePerKm.mul(distanceKm).toDecimalPlaces(2),
           distanceKm,
         };
       }

@@ -292,6 +292,8 @@ export class VendorDashboardService {
         city: vendor.city,
         state: vendor.state,
         pincode: vendor.pincode,
+        latitude: vendor.latitude,
+        longitude: vendor.longitude,
         storeSettings: vendor.storeSettings,
         logo: brandMedia.logo
           ? { url: brandMedia.logo.url, storageKey: brandMedia.logo.storageKey }

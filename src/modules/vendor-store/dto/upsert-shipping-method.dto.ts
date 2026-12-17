@@ -40,7 +40,11 @@ export class UpsertShippingMethodDto {
   @Min(0)
   freeWithinKm?: number | null;
 
-  @ApiPropertyOptional({ example: 150 })
+  @ApiPropertyOptional({
+    example: 10,
+    description:
+      'Rate per km. Past freeWithinKm it is charged on the full distance, not just the extra km.',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

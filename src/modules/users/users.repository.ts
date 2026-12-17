@@ -4,6 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client.js';
+import {
+  CITY_WITH_STATE_SELECT,
+  withCityAndState,
+} from '../../common/utils/city.util';
 import { PrismaService } from '../../prisma/prisma.service';
 
 const ADDRESS_SELECT = {
@@ -12,8 +16,7 @@ const ADDRESS_SELECT = {
   label: true,
   line1: true,
   line2: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
   pincode: true,
   phone: true,
   latitude: true,
@@ -81,27 +84,29 @@ export class UsersRepository {
     }
   }
 
-  findAddresses(userId: string) {
-    return this.prisma.address.findMany({
+  async findAddresses(userId: string) {
+    const addresses = await this.prisma.address.findMany({
       where: { userId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
       select: ADDRESS_SELECT,
     });
+    return addresses.map(withCityAndState);
   }
 
-  findAddressById(id: string, userId: string) {
-    return this.prisma.address.findFirst({
+  async findAddressById(id: string, userId: string) {
+    const address = await this.prisma.address.findFirst({
       where: { id, userId, deletedAt: null },
       select: ADDRESS_SELECT,
     });
+    return address && withCityAndState(address);
   }
 
   async createAddress(
     userId: string,
-    data: Prisma.AddressCreateWithoutUserInput,
+    data: Omit<Prisma.AddressUncheckedCreateInput, 'userId'>,
   ) {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const address = await this.prisma.$transaction(async (tx) => {
         if (data.isDefault) {
           await tx.address.updateMany({
             where: { userId, deletedAt: null },
@@ -110,13 +115,11 @@ export class UsersRepository {
         }
 
         return tx.address.create({
-          data: {
-            ...data,
-            user: { connect: { id: userId } },
-          },
+          data: { ...data, userId },
           select: ADDRESS_SELECT,
         });
       });
+      return withCityAndState(address);
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -125,10 +128,10 @@ export class UsersRepository {
   async updateAddress(
     id: string,
     userId: string,
-    data: Prisma.AddressUpdateInput,
+    data: Prisma.AddressUncheckedUpdateInput,
   ) {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const address = await this.prisma.$transaction(async (tx) => {
         if (data.isDefault) {
           await tx.address.updateMany({
             where: { userId, deletedAt: null },
@@ -142,6 +145,7 @@ export class UsersRepository {
           select: ADDRESS_SELECT,
         });
       });
+      return withCityAndState(address);
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -149,10 +153,10 @@ export class UsersRepository {
 
   async softDeleteAddress(id: string) {
     try {
-      return await this.prisma.address.update({
+      await this.prisma.address.update({
         where: { id },
         data: { deletedAt: new Date() },
-        select: ADDRESS_SELECT,
+        select: { id: true },
       });
     } catch (error) {
       this.handlePrismaError(error);

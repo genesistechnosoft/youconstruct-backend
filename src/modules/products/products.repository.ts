@@ -15,6 +15,7 @@ import { MediaRepository } from '../media/media.repository';
 import type { CatalogDraft } from './catalog-draft';
 import type { PlannedRemoval, PlannedVariantWrite } from './bulk-variant.logic';
 import { paginate } from '../../common/utils/pagination.util';
+import { CITY_WITH_STATE_SELECT } from '../../common/utils/city.util';
 import { PrismaService } from '../../prisma/prisma.service';
 
 export const PRODUCT_SELECT = {
@@ -101,9 +102,10 @@ const PUBLIC_VENDOR_CARD_SELECT = {
   bio: true,
   about: true,
   businessAddress: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
   pincode: true,
+  latitude: true,
+  longitude: true,
   approvedAt: true,
   createdAt: true,
   storeSettings: {

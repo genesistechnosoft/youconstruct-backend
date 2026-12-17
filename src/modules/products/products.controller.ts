@@ -52,6 +52,7 @@ import { UpdateInventoryDto } from './dto/update-inventory.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
 import { FeaturedProductsDto } from './dto/featured-products.dto';
+import { ProductDetailQueryDto } from './dto/product-detail-query.dto';
 import { ProductsService } from './products.service';
 
 @ApiTags('Products')
@@ -86,15 +87,21 @@ export class ProductsController {
   @Get('by-slug/:slug')
   @HttpCode(200)
   @ApiOperation({ summary: 'Get active product detail by slug' })
-  getProductBySlug(@Param('slug') slug: string) {
-    return this.productsService.getProductBySlug(slug);
+  getProductBySlug(
+    @Param('slug') slug: string,
+    @Query() query: ProductDetailQueryDto,
+  ) {
+    return this.productsService.getProductBySlug(slug, query);
   }
 
   @Get(':id')
   @HttpCode(200)
   @ApiOperation({ summary: 'Get active product detail' })
-  getProductDetail(@Param('id', ParseUUIDPipe) id: string) {
-    return this.productsService.getProductDetail(id);
+  getProductDetail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ProductDetailQueryDto,
+  ) {
+    return this.productsService.getProductDetail(id, query);
   }
 }
 

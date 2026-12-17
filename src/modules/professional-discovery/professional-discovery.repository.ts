@@ -5,6 +5,10 @@ import {
   ProfessionalOnboardingStatus,
 } from '../../../generated/prisma/client.js';
 import { paginate } from '../../common/utils/pagination.util';
+import {
+  CITY_WITH_STATE_SELECT,
+  withCityAndState,
+} from '../../common/utils/city.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   DiscoverProfessionalsDto,
@@ -22,8 +26,7 @@ const PUBLIC_PROFILE_SELECT = {
   slug: true,
   tagline: true,
   bio: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
   experienceYears: true,
   websiteUrl: true,
   instagramUrl: true,
@@ -39,6 +42,14 @@ const PUBLIC_PROFILE_SELECT = {
       },
     },
   },
+} as const;
+
+/** The profile page also shows where the professional is on a map. */
+const PUBLIC_PROFILE_DETAIL_SELECT = {
+  ...PUBLIC_PROFILE_SELECT,
+  pincode: true,
+  latitude: true,
+  longitude: true,
 } as const;
 
 /** Public-safe project select — NO internal review metadata */
@@ -67,6 +78,8 @@ export class ProfessionalDiscoveryRepository {
       ...(filters.search && {
         displayName: { contains: filters.search, mode: 'insensitive' },
       }),
+      ...(filters.cityId && { cityId: filters.cityId }),
+      ...(filters.stateId && { city: { stateId: filters.stateId } }),
       ...(filters.categorySlug && {
         categories: {
           some: {
@@ -91,12 +104,12 @@ export class ProfessionalDiscoveryRepository {
       this.prisma.professionalProfile.count({ where }),
     ]);
 
-    return { items, total };
+    return { items: items.map(withCityAndState), total };
   }
 
   /** Approved public profiles for the given ids (order not preserved). */
-  findApprovedByIds(ids: string[]) {
-    return this.prisma.professionalProfile.findMany({
+  async findApprovedByIds(ids: string[]) {
+    const profiles = await this.prisma.professionalProfile.findMany({
       where: {
         id: { in: ids },
         onboardingStatus: ProfessionalOnboardingStatus.APPROVED,
@@ -104,17 +117,19 @@ export class ProfessionalDiscoveryRepository {
       },
       select: PUBLIC_PROFILE_SELECT,
     });
+    return profiles.map(withCityAndState);
   }
 
-  findApprovedProfileBySlug(slug: string) {
-    return this.prisma.professionalProfile.findFirst({
+  async findApprovedProfileBySlug(slug: string) {
+    const profile = await this.prisma.professionalProfile.findFirst({
       where: {
         slug,
         onboardingStatus: ProfessionalOnboardingStatus.APPROVED,
         deletedAt: null,
       },
-      select: PUBLIC_PROFILE_SELECT,
+      select: PUBLIC_PROFILE_DETAIL_SELECT,
     });
+    return profile && withCityAndState(profile);
   }
 
   async findApprovedProjectsForProfile(

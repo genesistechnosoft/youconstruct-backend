@@ -235,7 +235,7 @@ export class SearchService {
           ...this.suggestion(type, row.id, row.displayName, row.slug, images),
           subtitle: this.joinParts([
             row.categories[0]?.category.name,
-            row.city,
+            row.city?.name,
           ]),
         }));
       }
@@ -250,7 +250,7 @@ export class SearchService {
         ]);
         return rows.map((row) => ({
           ...this.suggestion(type, row.id, row.businessName, row.slug, images),
-          subtitle: row.city,
+          subtitle: row.city?.name ?? null,
         }));
       }
     }

@@ -16,6 +16,7 @@ export const PERMISSIONS = {
     TEAM_MANAGE: 'team:manage',
     ROLES_MANAGE: 'roles:manage',
     REELS_MODERATE: 'reels:moderate',
+    LOCATIONS_MANAGE: 'locations:manage',
   },
   VENDOR: {
     PRODUCTS_VIEW: 'products:view',
@@ -195,6 +196,14 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     scope: PermissionScope.ADMIN,
     description:
       'Review, approve, reject and remove reels, and manage legal holds',
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.ADMIN.LOCATIONS_MANAGE,
+    name: 'Manage Locations',
+    group: 'Locations',
+    scope: PermissionScope.ADMIN,
+    description: 'Add, rename and disable cities, and correct pincodes',
     isElevated: false,
   },
 

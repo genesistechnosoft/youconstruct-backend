@@ -49,6 +49,7 @@ import { EnquiriesModule } from './modules/enquiries/enquiries.module';
 import { ReelsModule } from './modules/reels/reels.module';
 import { ProfessionalDiscoveryModule } from './modules/professional-discovery/professional-discovery.module';
 import { SearchModule } from './modules/search/search.module';
+import { LocationsModule } from './modules/locations/locations.module';
 import { EmailModule } from './common/email/email.module';
 import { SmsModule } from './common/sms/sms.module';
 import { CommerceOtpModule } from './common/otp/commerce-otp.module';
@@ -112,6 +113,7 @@ import { CommerceOtpModule } from './common/otp/commerce-otp.module';
     ProfessionalDiscoveryModule,
     SearchModule,
     EnquiriesModule,
+    LocationsModule,
   ],
   controllers: [AppController],
   providers: [

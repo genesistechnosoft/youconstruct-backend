@@ -1,6 +1,7 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { CategoriesModule } from '../categories/categories.module';
 import { HomepageSectionsModule } from '../homepage-sections/homepage-sections.module';
+import { LocationsModule } from '../locations/locations.module';
 import { MediaModule } from '../media/media.module';
 import { VendorStoreModule } from '../vendor-store/vendor-store.module';
 import {
@@ -14,6 +15,7 @@ import { ProductsService } from './products.service';
 
 @Module({
   imports: [
+    LocationsModule,
     MediaModule,
     VendorStoreModule,
     CategoriesModule,

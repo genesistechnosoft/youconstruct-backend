@@ -5,6 +5,10 @@ import {
   ProfessionalOnboardingStatus,
 } from '../../../generated/prisma/client.js';
 import { paginate } from '../../common/utils/pagination.util';
+import {
+  CITY_WITH_STATE_SELECT,
+  withCityAndState,
+} from '../../common/utils/city.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RbacRepository } from '../rbac/rbac.repository';
 import { ProfessionalFiltersDto } from './dto/professional-filters.dto';
@@ -16,8 +20,7 @@ const PROFILE_SELECT = {
   slug: true,
   tagline: true,
   bio: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
   pincode: true,
   latitude: true,
   longitude: true,
@@ -52,8 +55,7 @@ const ADMIN_LIST_SELECT = {
   userId: true,
   displayName: true,
   slug: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
   onboardingStatus: true,
   isApproved: true,
   submittedAt: true,
@@ -77,16 +79,17 @@ export class ProfessionalsRepository {
     private readonly rbacRepository: RbacRepository,
   ) {}
 
-  findByUserId(userId: string) {
-    return this.prisma.professionalProfile.findFirst({
+  async findByUserId(userId: string) {
+    const profile = await this.prisma.professionalProfile.findFirst({
       where: { userId, deletedAt: null },
       select: PROFILE_SELECT,
     });
+    return profile && withCityAndState(profile);
   }
 
   /** Used by post-approval routes to load a profile by its id (from activeContext). */
-  findApprovedById(id: string) {
-    return this.prisma.professionalProfile.findFirst({
+  async findApprovedById(id: string) {
+    const profile = await this.prisma.professionalProfile.findFirst({
       where: {
         id,
         deletedAt: null,
@@ -94,6 +97,7 @@ export class ProfessionalsRepository {
       },
       select: PROFILE_SELECT,
     });
+    return profile && withCityAndState(profile);
   }
 
   /** Lightweight lookup for getting the userId of a profile owner. */
@@ -104,15 +108,16 @@ export class ProfessionalsRepository {
     });
   }
 
-  findById(id: string) {
-    return this.prisma.professionalProfile.findFirst({
+  async findById(id: string) {
+    const profile = await this.prisma.professionalProfile.findFirst({
       where: { id, deletedAt: null },
       select: PROFILE_SELECT,
     });
+    return profile && withCityAndState(profile);
   }
 
-  findByIdForAdmin(id: string) {
-    return this.prisma.professionalProfile.findFirst({
+  async findByIdForAdmin(id: string) {
+    const profile = await this.prisma.professionalProfile.findFirst({
       where: { id, deletedAt: null },
       select: {
         ...PROFILE_SELECT,
@@ -130,6 +135,7 @@ export class ProfessionalsRepository {
         },
       },
     });
+    return profile && withCityAndState(profile);
   }
 
   async findProfessionals(filters: ProfessionalFiltersDto) {
@@ -164,11 +170,11 @@ export class ProfessionalsRepository {
       this.prisma.professionalProfile.count({ where }),
     ]);
 
-    return { items, total };
+    return { items: items.map(withCityAndState), total };
   }
 
   async createProfile(userId: string, slug: string) {
-    return this.prisma.professionalProfile.create({
+    const profile = await this.prisma.professionalProfile.create({
       data: {
         userId,
         slug,
@@ -178,14 +184,19 @@ export class ProfessionalsRepository {
       },
       select: PROFILE_SELECT,
     });
+    return withCityAndState(profile);
   }
 
-  async updateProfile(id: string, data: Prisma.ProfessionalProfileUpdateInput) {
-    return this.prisma.professionalProfile.update({
+  async updateProfile(
+    id: string,
+    data: Prisma.ProfessionalProfileUncheckedUpdateInput,
+  ) {
+    const profile = await this.prisma.professionalProfile.update({
       where: { id },
       data,
       select: PROFILE_SELECT,
     });
+    return withCityAndState(profile);
   }
 
   async syncCategories(professionalId: string, categoryIds: string[]) {
@@ -239,12 +250,12 @@ export class ProfessionalsRepository {
         tx,
       );
 
-      return updated;
+      return withCityAndState(updated);
     });
   }
 
   async rejectProfile(id: string, rejectionReason: string) {
-    return this.prisma.professionalProfile.update({
+    const profile = await this.prisma.professionalProfile.update({
       where: { id },
       data: {
         onboardingStatus: ProfessionalOnboardingStatus.REJECTED,
@@ -253,10 +264,11 @@ export class ProfessionalsRepository {
       },
       select: PROFILE_SELECT,
     });
+    return withCityAndState(profile);
   }
 
   async suspendProfile(id: string, suspensionReason: string) {
-    return this.prisma.professionalProfile.update({
+    const profile = await this.prisma.professionalProfile.update({
       where: { id },
       data: {
         onboardingStatus: ProfessionalOnboardingStatus.SUSPENDED,
@@ -265,10 +277,11 @@ export class ProfessionalsRepository {
       },
       select: PROFILE_SELECT,
     });
+    return withCityAndState(profile);
   }
 
   async reinstateProfile(id: string) {
-    return this.prisma.professionalProfile.update({
+    const profile = await this.prisma.professionalProfile.update({
       where: { id },
       data: {
         onboardingStatus: ProfessionalOnboardingStatus.APPROVED,
@@ -277,10 +290,11 @@ export class ProfessionalsRepository {
       },
       select: PROFILE_SELECT,
     });
+    return withCityAndState(profile);
   }
 
   async submitProfile(id: string) {
-    return this.prisma.professionalProfile.update({
+    const profile = await this.prisma.professionalProfile.update({
       where: { id },
       data: {
         onboardingStatus: ProfessionalOnboardingStatus.SUBMITTED,
@@ -288,6 +302,7 @@ export class ProfessionalsRepository {
       },
       select: PROFILE_SELECT,
     });
+    return withCityAndState(profile);
   }
 
   slugExists(slug: string, excludeId?: string) {

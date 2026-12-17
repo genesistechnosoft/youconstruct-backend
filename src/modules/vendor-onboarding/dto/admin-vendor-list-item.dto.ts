@@ -6,6 +6,8 @@ import {
   VendorPlan,
 } from '../../../../generated/prisma/client.js';
 
+import { CityRefDto, StateRefDto } from '../../locations/dto/city-ref.dto';
+
 export class AdminVendorListKycDto {
   @ApiProperty({ enum: KycDocumentType })
   documentType!: KycDocumentType;
@@ -52,11 +54,11 @@ export class AdminVendorListItemDto {
   @ApiPropertyOptional()
   slug?: string | null;
 
-  @ApiPropertyOptional()
-  city?: string | null;
+  @ApiPropertyOptional({ type: CityRefDto, nullable: true })
+  city?: CityRefDto | null;
 
-  @ApiPropertyOptional()
-  state?: string | null;
+  @ApiPropertyOptional({ type: StateRefDto, nullable: true })
+  state?: StateRefDto | null;
 
   @ApiPropertyOptional()
   gstNumber?: string | null;

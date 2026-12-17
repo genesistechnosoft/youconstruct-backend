@@ -649,15 +649,19 @@ async function seedApprovedVendor(passwordHash: string) {
     },
   });
 
+  // Needs `pnpm run sync:locations` first.
+  const location = await prisma.pincode.findUniqueOrThrow({
+    where: { pincode: '560001' },
+    select: { pincode: true, cityId: true, latitude: true, longitude: true },
+  });
+
   const vendorProfile = await prisma.vendorProfile.upsert({
     where: { userId: vendorUser.id },
     update: {
       businessName: 'YouConstruct Demo Stores',
       slug: 'youconstruct-demo-stores',
       businessAddress: '42 Market Road',
-      city: 'Bengaluru',
-      state: 'Karnataka',
-      pincode: '560001',
+      ...location,
       gstNumber: '29AAAAA0000A1Z5',
       isApproved: true,
       approvedAt: now,
@@ -672,9 +676,7 @@ async function seedApprovedVendor(passwordHash: string) {
       businessName: 'YouConstruct Demo Stores',
       slug: 'youconstruct-demo-stores',
       businessAddress: '42 Market Road',
-      city: 'Bengaluru',
-      state: 'Karnataka',
-      pincode: '560001',
+      ...location,
       gstNumber: '29AAAAA0000A1Z5',
       isApproved: true,
       approvedAt: now,

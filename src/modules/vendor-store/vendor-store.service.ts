@@ -52,7 +52,7 @@ export class VendorStoreService {
 
     return {
       message: 'Store settings fetched successfully',
-      data: await this.withAbout(
+      data: await this.withProfileFields(
         vendorProfileId,
         await this.withStoreBrandMedia(vendorProfileId, settings),
       ),
@@ -136,7 +136,7 @@ export class VendorStoreService {
 
     return {
       message: 'Store settings updated successfully',
-      data: await this.withAbout(
+      data: await this.withProfileFields(
         vendorProfileId,
         await this.withStoreBrandMedia(vendorProfileId, settings),
       ),
@@ -580,10 +580,18 @@ export class VendorStoreService {
     return trimmed.length > 0 ? trimmed : null;
   }
 
-  private async withAbout<T extends object>(vendorProfileId: string, data: T) {
+  /** Adds the fields kept on the vendor profile rather than the settings row. */
+  private async withProfileFields<T extends object>(
+    vendorProfileId: string,
+    data: T,
+  ) {
     const vendor =
-      await this.vendorStoreRepository.findVendorAbout(vendorProfileId);
-    return { ...data, about: vendor?.about ?? null };
+      await this.vendorStoreRepository.findStoreProfile(vendorProfileId);
+    return {
+      ...data,
+      businessName: vendor?.businessName ?? null,
+      about: vendor?.about ?? null,
+    };
   }
 
   private async withStoreBrandMedia<T extends object>(

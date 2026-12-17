@@ -1,15 +1,10 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
-import {
-  IsNumber,
-  IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-} from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { LocationFieldsDto } from '../../locations/dto/location-fields.dto';
 import { GSTIN_PATTERN } from '../vendor-onboarding.constants.js';
 
-export class UpdateVendorProfileDto {
+export class UpdateVendorProfileDto extends LocationFieldsDto {
   @ApiPropertyOptional({ example: 'Lakshmi Tiles' })
   @IsOptional()
   @IsString()
@@ -19,33 +14,6 @@ export class UpdateVendorProfileDto {
   @IsOptional()
   @IsString()
   businessAddress?: string;
-
-  @ApiPropertyOptional({ example: 'Chennai' })
-  @IsOptional()
-  @IsString()
-  city?: string;
-
-  @ApiPropertyOptional({ example: 'Tamil Nadu' })
-  @IsOptional()
-  @IsString()
-  state?: string;
-
-  @ApiPropertyOptional({ example: '600001' })
-  @IsOptional()
-  @IsString()
-  pincode?: string;
-
-  @ApiPropertyOptional({ example: 13.0827 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  latitude?: number;
-
-  @ApiPropertyOptional({ example: 80.2707 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  longitude?: number;
 
   @ApiPropertyOptional({ example: '33ABCDE1234F1Z5' })
   @IsOptional()

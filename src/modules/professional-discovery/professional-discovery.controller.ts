@@ -31,7 +31,7 @@ export class ProfessionalDiscoveryController {
     summary: 'Get a professional profile by slug',
     description:
       'Returns the public professional profile. Only APPROVED profiles are returned. ' +
-      'No PII — only displayName, bio, city, state, categories, etc.',
+      'Includes the business pincode and map position. No account PII.',
   })
   getBySlug(@Param('slug') slug: string) {
     return this.service.getProfessionalBySlug(slug);

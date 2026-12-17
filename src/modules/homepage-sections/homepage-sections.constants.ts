@@ -1,5 +1,5 @@
 /** Auto-filled sections are topped up to this many cards. */
-export const SECTION_MIN_ITEMS = 5;
+export const SECTION_MIN_ITEMS = 6;
 /** Most picks an admin can save in one section. */
 export const SECTION_MAX_ITEMS = 20;
 /** Sales window used to rank auto-filled products and vendors. */

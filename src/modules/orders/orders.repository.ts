@@ -20,6 +20,7 @@ import {
   TransactionReason,
   TransactionType,
 } from '../../../generated/prisma/client.js';
+import { CITY_WITH_STATE_SELECT } from '../../common/utils/city.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { persistOrderFulfillment } from './fulfillment';
 import { persistOrderPayment } from './payment-status';
@@ -31,8 +32,7 @@ const ADDRESS_SELECT = {
   label: true,
   line1: true,
   line2: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
   pincode: true,
   phone: true,
   latitude: true,
@@ -335,11 +335,19 @@ export const ORDER_LIST_SELECT = {
 export class OrdersRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAddressForUser(userId: string, addressId: string) {
-    return this.prisma.address.findFirst({
+  /** City and state come back as plain names: orders store a text snapshot. */
+  async findAddressForUser(userId: string, addressId: string) {
+    const address = await this.prisma.address.findFirst({
       where: { id: addressId, userId, deletedAt: null },
       select: ADDRESS_SELECT,
     });
+    return (
+      address && {
+        ...address,
+        city: address.city.name,
+        state: address.city.state.name,
+      }
+    );
   }
 
   findUserPhone(userId: string) {

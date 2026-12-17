@@ -1,5 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { LocationsService } from '../locations/locations.service';
 import { MediaService } from '../media/media.service';
+import { CreateAddressDto } from './dto/create-address.dto';
+import { UpdateAddressDto } from './dto/update-address.dto';
 import { UsersRepository } from './users.repository';
 
 @Injectable()
@@ -7,6 +14,7 @@ export class UsersService {
   constructor(
     private readonly usersRepository: UsersRepository,
     private readonly mediaService: MediaService,
+    private readonly locationsService: LocationsService,
   ) {}
 
   async getMe(userId: string) {
@@ -81,40 +89,30 @@ export class UsersService {
     return { message: 'Addresses fetched successfully', data: addresses };
   }
 
-  async addAddress(
-    userId: string,
-    dto: {
-      label?: string;
-      line1: string;
-      line2?: string;
-      city: string;
-      state: string;
-      pincode: string;
-      phone?: string;
-      latitude?: number;
-      longitude?: number;
-      isDefault?: boolean;
-    },
-  ) {
-    const address = await this.usersRepository.createAddress(userId, dto);
+  async addAddress(userId: string, dto: CreateAddressDto) {
+    const { cityId, pincode, latitude, longitude, ...details } = dto;
+    const position = await this.locationsService.resolveLocation(
+      { cityId, pincode, latitude, longitude },
+      null,
+    );
+    if (position.latitude == null || position.longitude == null) {
+      throw new BadRequestException('Address position could not be determined');
+    }
+
+    const address = await this.usersRepository.createAddress(userId, {
+      ...details,
+      cityId,
+      pincode,
+      latitude: position.latitude,
+      longitude: position.longitude,
+    });
     return { message: 'Address added successfully', data: address };
   }
 
   async updateAddress(
     userId: string,
     addressId: string,
-    dto: {
-      label?: string;
-      line1?: string;
-      line2?: string;
-      city?: string;
-      state?: string;
-      pincode?: string;
-      phone?: string;
-      latitude?: number;
-      longitude?: number;
-      isDefault?: boolean;
-    },
+    dto: UpdateAddressDto,
   ) {
     const address = await this.usersRepository.findAddressById(
       addressId,
@@ -124,10 +122,28 @@ export class UsersService {
       throw new NotFoundException('Address not found');
     }
 
+    const { cityId, pincode, latitude, longitude, ...details } = dto;
+    const location = await this.locationsService.resolveLocation(
+      { cityId, pincode, latitude, longitude },
+      {
+        cityId: address.city.id,
+        pincode: address.pincode,
+        latitude: address.latitude,
+        longitude: address.longitude,
+      },
+    );
+
     const updatedAddress = await this.usersRepository.updateAddress(
       addressId,
       userId,
-      dto,
+      {
+        ...details,
+        // Never null here: the stored address already has every field.
+        cityId: location.cityId ?? undefined,
+        pincode: location.pincode ?? undefined,
+        latitude: location.latitude ?? undefined,
+        longitude: location.longitude ?? undefined,
+      },
     );
     return { message: 'Address updated successfully', data: updatedAddress };
   }

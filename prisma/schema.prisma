@@ -682,18 +682,18 @@ model Address {
   label     String?
   line1     String
   line2     String?
-  city      String
-  state     String
+  cityId    String
   pincode   String
   phone     String?
-  latitude  Float?
-  longitude Float?
+  latitude  Float
+  longitude Float
   isDefault Boolean   @default(false)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
   user   User    @relation(fields: [userId], references: [id])
+  city   City    @relation(fields: [cityId], references: [id])
   orders Order[]
 
   @@index([userId, deletedAt])
@@ -763,8 +763,7 @@ model VendorProfile {
   businessName     String
   slug             String?                @unique
   businessAddress  String?
-  city             String?
-  state            String?
+  cityId           String?
   pincode          String?
   latitude         Float?
   longitude        Float?
@@ -783,6 +782,7 @@ model VendorProfile {
   deletedAt        DateTime?
 
   user           User                  @relation(fields: [userId], references: [id])
+  city           City?                 @relation(fields: [cityId], references: [id])
   products       Product[]
   storeSettings  VendorStoreSettings?
   membership     VendorMembership?
@@ -799,6 +799,7 @@ model VendorProfile {
 
   @@index([onboardingStatus, createdAt])
   @@index([isApproved, deletedAt])
+  @@index([cityId])
   @@index([businessName(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("vendor_profiles")
 }
@@ -1009,8 +1010,7 @@ model ProfessionalProfile {
   slug              String                       @unique
   tagline           String?                      @db.VarChar(160)
   bio               String?                      @db.VarChar(2000)
-  city              String?
-  state             String?
+  cityId            String?
   pincode           String?
   latitude          Float?
   longitude         Float?
@@ -1036,11 +1036,13 @@ model ProfessionalProfile {
   searchVector      Unsupported("tsvector")?
 
   user       User                          @relation(fields: [userId], references: [id])
+  city       City?                         @relation(fields: [cityId], references: [id])
   categories ProfessionalProfileCategory[]
   projects   ProfessionalProject[]
   reels      Reel[]
   enquiries  ProfessionalEnquiry[]
 
+  @@index([cityId])
   @@index([onboardingStatus, createdAt])
   @@index([isApproved, deletedAt, approvedAt])
   @@index([searchVector], type: Gin)
@@ -2195,4 +2197,62 @@ model ReelEngagement {
   @@unique([reelId, userId, type])
   @@index([userId, type, deletedAt, activatedAt])
   @@map("reel_engagements")
+}
+
+/// Indian states and union territories. Loaded by `pnpm run sync:locations`.
+model State {
+  id        String   @id @default(uuid())
+  /// Two-letter code, e.g. "PB".
+  code      String   @unique @db.VarChar(2)
+  name      String   @unique @db.VarChar(100)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cities City[]
+
+  @@map("states")
+}
+
+model City {
+  id        String   @id @default(uuid())
+  stateId   String
+  name      String   @db.VarChar(100)
+  slug      String   @db.VarChar(120)
+  /// Stable key from the imported dataset, so a re-import keeps admin renames. Null for cities added by an admin.
+  sourceKey String?  @db.VarChar(120)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  state    State     @relation(fields: [stateId], references: [id])
+  pincodes Pincode[]
+
+  addresses            Address[]
+  vendorProfiles       VendorProfile[]
+  professionalProfiles ProfessionalProfile[]
+
+  @@unique([stateId, slug])
+  @@unique([stateId, sourceKey])
+  @@index([stateId, isActive, name])
+  @@map("cities")
+}
+
+model Pincode {
+  pincode       String   @id @db.VarChar(6)
+  cityId        String
+  /// Official India Post district, which can differ from the city name.
+  district      String?  @db.VarChar(100)
+  latitude      Float
+  longitude     Float
+  /// True when the point is estimated from neighbouring pincodes.
+  isApproximate Boolean  @default(false)
+  /// Set when an admin edits the row; imports then leave it alone.
+  isManual      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  city City @relation(fields: [cityId], references: [id])
+
+  @@index([cityId])
+  @@map("pincodes")
 }

@@ -11,6 +11,10 @@ import {
   VendorOnboardingStatus,
 } from '../../../generated/prisma/client.js';
 import { paginate } from '../../common/utils/pagination.util';
+import {
+  CITY_WITH_STATE_SELECT,
+  withCityAndState,
+} from '../../common/utils/city.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RbacRepository } from '../rbac/rbac.repository';
 import { VendorFiltersDto } from './dto/vendor-filters.dto';
@@ -34,8 +38,7 @@ const VENDOR_PROFILE_SELECT = {
   businessName: true,
   slug: true,
   businessAddress: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
   pincode: true,
   latitude: true,
   longitude: true,
@@ -57,8 +60,7 @@ const VENDOR_LIST_SELECT = {
   userId: true,
   businessName: true,
   slug: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
   gstNumber: true,
   isApproved: true,
   onboardingStatus: true,
@@ -170,25 +172,32 @@ export class VendorOnboardingRepository {
     return slot !== null;
   }
 
-  findVendorByUserId(userId: string) {
-    return this.prisma.vendorProfile.findFirst({
+  async findVendorByUserId(userId: string) {
+    const vendor = await this.prisma.vendorProfile.findFirst({
       where: { userId, deletedAt: null },
       select: VENDOR_REVIEW_SELECT,
     });
+    return vendor && withCityAndState(vendor);
   }
 
-  findVendorById(id: string) {
-    return this.prisma.vendorProfile.findFirst({
+  async findVendorById(id: string) {
+    const vendor = await this.prisma.vendorProfile.findFirst({
       where: { id, deletedAt: null },
       select: VENDOR_REVIEW_SELECT,
     });
+    return vendor && withCityAndState(vendor);
   }
 
-  createDraftVendorProfile(userId: string, businessName: string, slug: string) {
-    return this.prisma.vendorProfile.create({
+  async createDraftVendorProfile(
+    userId: string,
+    businessName: string,
+    slug: string,
+  ) {
+    const vendor = await this.prisma.vendorProfile.create({
       data: { userId, businessName, slug },
       select: VENDOR_REVIEW_SELECT,
     });
+    return withCityAndState(vendor);
   }
 
   findBySlug(slug: string, excludeId?: string) {
@@ -241,16 +250,20 @@ export class VendorOnboardingRepository {
       this.prisma.vendorProfile.count({ where }),
     ]);
 
-    return { items, total };
+    return { items: items.map(withCityAndState), total };
   }
 
-  async updateProfile(id: string, data: Prisma.VendorProfileUpdateInput) {
+  async updateProfile(
+    id: string,
+    data: Prisma.VendorProfileUncheckedUpdateInput,
+  ) {
     try {
-      return await this.prisma.vendorProfile.update({
+      const vendor = await this.prisma.vendorProfile.update({
         where: { id },
         data,
         select: VENDOR_REVIEW_SELECT,
       });
+      return withCityAndState(vendor);
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -325,7 +338,7 @@ export class VendorOnboardingRepository {
 
   async submitVendor(id: string) {
     try {
-      return await this.prisma.vendorProfile.update({
+      const vendor = await this.prisma.vendorProfile.update({
         where: { id },
         data: {
           onboardingStatus: VendorOnboardingStatus.SUBMITTED,
@@ -337,6 +350,7 @@ export class VendorOnboardingRepository {
         },
         select: VENDOR_REVIEW_SELECT,
       });
+      return withCityAndState(vendor);
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -348,7 +362,7 @@ export class VendorOnboardingRepository {
     requiredDocs: KycDocumentType[],
   ) {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const approved = await this.prisma.$transaction(async (tx) => {
         const reviewedAt = new Date();
         const existing = await tx.vendorProfile.findUniqueOrThrow({
           where: { id },
@@ -421,6 +435,7 @@ export class VendorOnboardingRepository {
           select: VENDOR_REVIEW_SELECT,
         });
       });
+      return withCityAndState(approved);
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -428,7 +443,7 @@ export class VendorOnboardingRepository {
 
   async rejectVendor(id: string, rejectionReason: string) {
     try {
-      return await this.prisma.vendorProfile.update({
+      const vendor = await this.prisma.vendorProfile.update({
         where: { id },
         data: {
           isApproved: false,
@@ -438,6 +453,7 @@ export class VendorOnboardingRepository {
         },
         select: VENDOR_REVIEW_SELECT,
       });
+      return withCityAndState(vendor);
     } catch (error) {
       this.handlePrismaError(error);
     }

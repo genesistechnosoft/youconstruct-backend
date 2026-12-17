@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 
 export class DiscoverProfessionalsDto {
   /** Filter by category slug (e.g. "architect") */
@@ -13,6 +13,16 @@ export class DiscoverProfessionalsDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'City id' })
+  @IsOptional()
+  @IsUUID()
+  cityId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'State id' })
+  @IsOptional()
+  @IsUUID()
+  stateId?: string;
 
   @ApiPropertyOptional({ example: 1, default: 1 })
   @IsOptional()

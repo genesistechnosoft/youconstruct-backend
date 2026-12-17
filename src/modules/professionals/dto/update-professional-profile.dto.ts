@@ -2,7 +2,6 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsInt,
-  IsNumber,
   IsOptional,
   IsPhoneNumber,
   IsString,
@@ -13,8 +12,9 @@ import {
   Min,
 } from 'class-validator';
 import { NormalizePhone } from '../../../common/utils/contact.util';
+import { LocationFieldsDto } from '../../locations/dto/location-fields.dto';
 
-export class UpdateProfessionalProfileDto {
+export class UpdateProfessionalProfileDto extends LocationFieldsDto {
   @ApiPropertyOptional({ example: 'Ravi Kumar', maxLength: 120 })
   @IsOptional()
   @IsString()
@@ -38,38 +38,6 @@ export class UpdateProfessionalProfileDto {
   @IsString()
   @MaxLength(2000)
   bio?: string;
-
-  @ApiPropertyOptional({ example: 'Bangalore' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  city?: string;
-
-  @ApiPropertyOptional({ example: 'Karnataka' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  state?: string;
-
-  @ApiPropertyOptional({ example: '560001' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(10)
-  pincode?: string;
-
-  @ApiPropertyOptional({ example: 12.9716, minimum: -90, maximum: 90 })
-  @IsOptional()
-  @IsNumber()
-  @Min(-90)
-  @Max(90)
-  latitude?: number;
-
-  @ApiPropertyOptional({ example: 77.5946, minimum: -180, maximum: 180 })
-  @IsOptional()
-  @IsNumber()
-  @Min(-180)
-  @Max(180)
-  longitude?: number;
 
   @ApiPropertyOptional({ example: 15 })
   @IsOptional()
@@ -102,7 +70,7 @@ export class UpdateProfessionalProfileDto {
     example: '2nd Floor, 14 MG Road, Indiranagar',
     maxLength: 300,
     description:
-      'Business street address. City, state and pincode are separate fields.',
+      'Business street address. cityId and pincode are separate fields.',
   })
   @IsOptional()
   @IsString()

@@ -121,7 +121,10 @@ export class SearchRepository {
 
   searchVendors(term: SearchTerm, window: PageWindow) {
     const column = Prisma.sql`v."businessName"`;
-    const cityMatch = Prisma.sql`lower(coalesce(v."city", '')) = ${term.text}`;
+    const cityMatch = Prisma.sql`EXISTS (
+      SELECT 1 FROM "cities" c
+      WHERE c."id" = v."cityId" AND lower(c."name") = ${term.text}
+    )`;
     const where = Prisma.sql`
       v."deletedAt" IS NULL
       AND v."isApproved" = true
@@ -187,7 +190,7 @@ export class SearchRepository {
         id: true,
         displayName: true,
         slug: true,
-        city: true,
+        city: { select: { name: true } },
         categories: {
           where: { category: { isActive: true, deletedAt: null } },
           orderBy: { createdAt: 'asc' },
@@ -201,7 +204,12 @@ export class SearchRepository {
   findVendorSummaries(ids: string[]) {
     return this.prisma.vendorProfile.findMany({
       where: { id: { in: ids } },
-      select: { id: true, businessName: true, slug: true, city: true },
+      select: {
+        id: true,
+        businessName: true,
+        slug: true,
+        city: { select: { name: true } },
+      },
     });
   }
 

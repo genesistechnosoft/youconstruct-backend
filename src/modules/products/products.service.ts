@@ -18,6 +18,8 @@ import {
 import { DOMAIN_ERROR_CODES } from '../../common/errors/domain-error-code';
 import { domainConflict } from '../../common/errors/domain-exception';
 import type { AuthenticatedUser } from '../../common/types/auth-user.type';
+import { withCityAndState } from '../../common/utils/city.util';
+import { approxRoadKm } from '../../common/utils/haversine.util';
 import { formatMoney } from '../../common/utils/money.util';
 import { paginate, paginationMeta } from '../../common/utils/pagination.util';
 import { generateSlug } from '../../common/utils/slug.util';
@@ -28,6 +30,8 @@ import { NotificationEmitterService } from '../notifications/notification-emitte
 import { PERMISSIONS } from '../rbac/permissions.constants';
 import { RbacService } from '../rbac/rbac.service';
 import { SecurityAuditService } from '../rbac/security-audit.service';
+import { GeoPoint, LocationsService } from '../locations/locations.service';
+import { ProductDetailQueryDto } from './dto/product-detail-query.dto';
 import { VendorStoreService } from '../vendor-store/vendor-store.service';
 import { BrowseProductsDto } from './dto/browse-products.dto';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -75,6 +79,7 @@ export class ProductsService {
     private readonly notifications: NotificationEmitterService,
     private readonly categoriesService: CategoriesService,
     private readonly rbacService: RbacService,
+    private readonly locationsService: LocationsService,
   ) {}
 
   async getMyProducts(userId: string, filters: ProductFiltersDto) {
@@ -1577,7 +1582,8 @@ export class ProductsService {
     };
   }
 
-  async getProductDetail(id: string) {
+  async getProductDetail(id: string, query: ProductDetailQueryDto) {
+    const customer = await this.locationsService.findPosition(query);
     const visibleCategoryIds =
       await this.categoriesService.getVisibleCategoryIds();
     const product = await this.productsRepository.findPublicById(
@@ -1590,11 +1596,12 @@ export class ProductsService {
 
     return {
       message: 'Product fetched successfully',
-      data: await this.toPublicProductDetail(product),
+      data: await this.toPublicProductDetail(product, customer),
     };
   }
 
-  async getProductBySlug(slug: string) {
+  async getProductBySlug(slug: string, query: ProductDetailQueryDto) {
+    const customer = await this.locationsService.findPosition(query);
     const visibleCategoryIds =
       await this.categoriesService.getVisibleCategoryIds();
     const direct = await this.productsRepository.findPublicBySlug(
@@ -1610,7 +1617,7 @@ export class ProductsService {
 
     return {
       message: 'Product fetched successfully',
-      data: await this.toPublicProductDetail(product),
+      data: await this.toPublicProductDetail(product, customer),
     };
   }
 
@@ -3311,23 +3318,32 @@ export class ProductsService {
     }));
   }
 
-  private async toSellerCard(vendor: {
-    id: string;
-    businessName: string;
-    slug: string | null;
-    bio: string | null;
-    about: string | null;
-    businessAddress: string | null;
-    city: string | null;
-    state: string | null;
-    pincode: string | null;
-    approvedAt: Date | null;
-    createdAt: Date;
-    storeSettings: {
-      supportPhone: string | null;
-      supportEmail: string | null;
-    } | null;
-  }) {
+  private async toSellerCard(
+    vendor: {
+      id: string;
+      businessName: string;
+      slug: string | null;
+      bio: string | null;
+      about: string | null;
+      businessAddress: string | null;
+      city: {
+        id: string;
+        name: string;
+        state: { id: string; code: string; name: string };
+      } | null;
+      pincode: string | null;
+      latitude: number | null;
+      longitude: number | null;
+      approvedAt: Date | null;
+      createdAt: Date;
+      storeSettings: {
+        supportPhone: string | null;
+        supportEmail: string | null;
+      } | null;
+    },
+    customer: GeoPoint | null,
+  ) {
+    const { city, state } = withCityAndState(vendor);
     const logos = await this.mediaService.getContextFilesForEntities(
       MediaEntityType.VENDOR_PROFILE,
       [vendor.id],
@@ -3342,10 +3358,19 @@ export class ProductsService {
       about: vendor.about,
       address: {
         line1: vendor.businessAddress,
-        city: vendor.city,
-        state: vendor.state,
+        city,
+        state,
         pincode: vendor.pincode,
       },
+      distanceKm:
+        customer && vendor.latitude !== null && vendor.longitude !== null
+          ? approxRoadKm(
+              vendor.latitude,
+              vendor.longitude,
+              customer.latitude,
+              customer.longitude,
+            )
+          : null,
       phone: vendor.storeSettings?.supportPhone ?? null,
       email: vendor.storeSettings?.supportEmail ?? null,
       memberSince: vendor.approvedAt ?? vendor.createdAt,
@@ -3361,7 +3386,7 @@ export class ProductsService {
         inventory: { quantity: number; allowBackorder: boolean } | null;
       }>;
     },
-  >(product: T) {
+  >(product: T, customer: GeoPoint | null) {
     const withMedia = await this.withProductMedia(product);
     const seller =
       'vendor' in withMedia &&
@@ -3369,6 +3394,7 @@ export class ProductsService {
       typeof withMedia.vendor === 'object'
         ? await this.toSellerCard(
             withMedia.vendor as Parameters<ProductsService['toSellerCard']>[0],
+            customer,
           )
         : undefined;
     return this.shapeFacts({

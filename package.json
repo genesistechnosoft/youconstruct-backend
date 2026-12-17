@@ -25,7 +25,9 @@
     "bootstrap:super-admin": "ts-node -r ./prisma/register.cjs prisma/bootstrap-super-admin.ts",
     "media:migrate-r2": "ts-node -r ./prisma/register.cjs prisma/migrate-local-media-to-r2.ts",
     "sync:permissions": "ts-node -r ./prisma/register.cjs prisma/sync-permissions.ts",
-    "search:reindex": "ts-node -r ./prisma/register.cjs prisma/search-reindex.ts"
+    "search:reindex": "ts-node -r ./prisma/register.cjs prisma/search-reindex.ts",
+    "sync:locations": "ts-node -r ./prisma/register.cjs prisma/sync-locations.ts",
+    "build:location-data": "ts-node -r ./prisma/register.cjs prisma/build-location-data.ts"
   },
   "prisma": {
     "seed": "ts-node -r ./prisma/register.cjs prisma/seed.ts"

@@ -132,10 +132,10 @@ export class VendorStoreRepository {
     });
   }
 
-  findVendorAbout(vendorId: string) {
+  findStoreProfile(vendorId: string) {
     return this.prisma.vendorProfile.findFirst({
       where: { id: vendorId, deletedAt: null },
-      select: { about: true },
+      select: { businessName: true, about: true },
     });
   }
 

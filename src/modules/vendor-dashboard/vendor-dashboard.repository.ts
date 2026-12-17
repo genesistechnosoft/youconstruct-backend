@@ -7,6 +7,10 @@ import {
   VendorOnboardingStatus,
 } from '../../../generated/prisma/client.js';
 import { paginate } from '../../common/utils/pagination.util';
+import {
+  CITY_WITH_STATE_SELECT,
+  withCityAndState,
+} from '../../common/utils/city.util';
 import { PrismaService } from '../../prisma/prisma.service';
 
 const PENDING_VENDOR_ACTION: SubOrderStatus[] = [
@@ -25,8 +29,7 @@ const PUBLIC_VENDOR_LIST_SELECT = {
   businessName: true,
   slug: true,
   bio: true,
-  city: true,
-  state: true,
+  city: CITY_WITH_STATE_SELECT,
 } satisfies Prisma.VendorProfileSelect;
 
 @Injectable()
@@ -46,9 +49,6 @@ export class VendorDashboardRepository {
         businessName: true,
         slug: true,
         bio: true,
-        city: true,
-        state: true,
-        pincode: true,
         approvedAt: true,
         createdAt: true,
         storeSettings: {
@@ -90,8 +90,8 @@ export class VendorDashboardRepository {
 
   async findPublicList(filters: {
     search?: string;
-    city?: string;
-    state?: string;
+    cityId?: string;
+    stateId?: string;
     page?: number;
     limit?: number;
   }) {
@@ -104,12 +104,8 @@ export class VendorDashboardRepository {
       ...(filters.search && {
         businessName: { contains: filters.search, mode: 'insensitive' },
       }),
-      ...(filters.city && {
-        city: { equals: filters.city, mode: 'insensitive' },
-      }),
-      ...(filters.state && {
-        state: { equals: filters.state, mode: 'insensitive' },
-      }),
+      ...(filters.cityId && { cityId: filters.cityId }),
+      ...(filters.stateId && { city: { stateId: filters.stateId } }),
     };
 
     const [items, total] = await this.prisma.$transaction([
@@ -123,12 +119,12 @@ export class VendorDashboardRepository {
       this.prisma.vendorProfile.count({ where }),
     ]);
 
-    return { items, total };
+    return { items: items.map(withCityAndState), total };
   }
 
   /** Approved public storefronts for the given ids (order not preserved). */
-  findPublicByIds(ids: string[]) {
-    return this.prisma.vendorProfile.findMany({
+  async findPublicByIds(ids: string[]) {
+    const vendors = await this.prisma.vendorProfile.findMany({
       where: {
         id: { in: ids },
         deletedAt: null,
@@ -138,6 +134,7 @@ export class VendorDashboardRepository {
       },
       select: PUBLIC_VENDOR_LIST_SELECT,
     });
+    return vendors.map(withCityAndState);
   }
 
   async countActiveProductsByVendors(vendorIds: string[]) {
@@ -163,8 +160,8 @@ export class VendorDashboardRepository {
     return counts;
   }
 
-  findPublicBySlug(slug: string) {
-    return this.prisma.vendorProfile.findFirst({
+  async findPublicBySlug(slug: string) {
+    const vendor = await this.prisma.vendorProfile.findFirst({
       where: {
         slug,
         deletedAt: null,
@@ -177,9 +174,10 @@ export class VendorDashboardRepository {
         slug: true,
         bio: true,
         about: true,
-        city: true,
-        state: true,
+        city: CITY_WITH_STATE_SELECT,
         pincode: true,
+        latitude: true,
+        longitude: true,
         approvedAt: true,
         createdAt: true,
         storeSettings: {
@@ -198,6 +196,7 @@ export class VendorDashboardRepository {
         },
       },
     });
+    return vendor && withCityAndState(vendor);
   }
 
   countPendingOrders(vendorId: string) {

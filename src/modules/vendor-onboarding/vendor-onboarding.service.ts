@@ -15,6 +15,7 @@ import {
 } from '../../../generated/prisma/client.js';
 import { paginationMeta } from '../../common/utils/pagination.util';
 import { generateSlug } from '../../common/utils/slug.util';
+import { LocationsService } from '../locations/locations.service';
 import { MediaService } from '../media/media.service';
 import { NotificationEmitterService } from '../notifications/notification-emitter.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
@@ -34,8 +35,7 @@ const KYC_DOCUMENT_TYPES = new Set<string>(Object.values(KycDocumentType));
 type VendorForValidation = {
   businessName: string;
   businessAddress: string | null;
-  city: string | null;
-  state: string | null;
+  city: { id: string } | null;
   pincode: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -60,6 +60,7 @@ export class VendorOnboardingService {
     private readonly securityAudit: SecurityAuditService,
     private readonly notifications: NotificationEmitterService,
     private readonly platformSettings: PlatformSettingsService,
+    private readonly locationsService: LocationsService,
   ) {}
 
   async getMyOnboarding(userId: string) {
@@ -73,6 +74,19 @@ export class VendorOnboardingService {
   async updateProfile(userId: string, dto: UpdateVendorProfileDto) {
     const vendor = await this.ensureVendorProfile(userId);
     this.ensureVendorCanEdit(vendor.onboardingStatus);
+
+    // Delivery distance is measured from the vendor, so a new pincode needs a
+    // new map pin instead of falling back to the pincode's centre.
+    const location = await this.locationsService.resolveLocation(
+      dto,
+      {
+        cityId: vendor.city?.id ?? null,
+        pincode: vendor.pincode,
+        latitude: vendor.latitude,
+        longitude: vendor.longitude,
+      },
+      { requireExactPin: true },
+    );
 
     if (dto.gstNumber !== undefined) {
       const nextGst = this.normalizeGstin(dto.gstNumber);
@@ -95,11 +109,7 @@ export class VendorOnboardingService {
         ...(dto.businessAddress !== undefined && {
           businessAddress: dto.businessAddress,
         }),
-        ...(dto.city !== undefined && { city: dto.city }),
-        ...(dto.state !== undefined && { state: dto.state }),
-        ...(dto.pincode !== undefined && { pincode: dto.pincode }),
-        ...(dto.latitude !== undefined && { latitude: dto.latitude }),
-        ...(dto.longitude !== undefined && { longitude: dto.longitude }),
+        ...location,
         ...(dto.gstNumber !== undefined && { gstNumber: dto.gstNumber }),
         ...(dto.bio !== undefined && { bio: dto.bio }),
         ...(dto.about !== undefined && {
@@ -783,8 +793,7 @@ export class VendorOnboardingService {
     const missingFields = [
       ['businessName', vendor.businessName],
       ['businessAddress', vendor.businessAddress],
-      ['city', vendor.city],
-      ['state', vendor.state],
+      ['cityId', vendor.city?.id],
       ['pincode', vendor.pincode],
       ['gstNumber', vendor.gstNumber],
       ['bio', vendor.bio],

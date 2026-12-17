@@ -4,6 +4,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   Min,
 } from 'class-validator';
@@ -27,15 +28,15 @@ export class PublicVendorListQueryDto {
   @IsString()
   search?: string;
 
-  @ApiPropertyOptional({ example: 'Pune' })
+  @ApiPropertyOptional({ format: 'uuid', description: 'City id' })
   @IsOptional()
-  @IsString()
-  city?: string;
+  @IsUUID()
+  cityId?: string;
 
-  @ApiPropertyOptional({ example: 'Maharashtra' })
+  @ApiPropertyOptional({ format: 'uuid', description: 'State id' })
   @IsOptional()
-  @IsString()
-  state?: string;
+  @IsUUID()
+  stateId?: string;
 
   @ApiPropertyOptional({ example: 1, default: 1 })
   @IsOptional()

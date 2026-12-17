@@ -17,6 +17,7 @@ import {
 import { DOMAIN_ERROR_CODES } from '../../common/errors/domain-error-code';
 import { generateSlug } from '../../common/utils/slug.util';
 import { paginationMeta } from '../../common/utils/pagination.util';
+import { LocationsService } from '../locations/locations.service';
 import { MediaService } from '../media/media.service';
 import { NotificationEmitterService } from '../notifications/notification-emitter.service';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
@@ -35,6 +36,7 @@ export class ProfessionalsService {
     private readonly notifications: NotificationEmitterService,
     private readonly securityAudit: SecurityAuditService,
     private readonly mediaService: MediaService,
+    private readonly locationsService: LocationsService,
   ) {}
 
   // ── Professional (self) ────────────────────────────────────────────────────
@@ -83,6 +85,27 @@ export class ProfessionalsService {
       throw new BadRequestException('establishedYear cannot be in the future');
     }
 
+    const location = await this.locationsService.resolveLocation(
+      fields,
+      {
+        cityId: profile.city?.id ?? null,
+        pincode: profile.pincode,
+        latitude: profile.latitude,
+        longitude: profile.longitude,
+      },
+      { requireExactPin: true },
+    );
+    // Drafts can add the pin before submitting; a live profile must keep one.
+    if (
+      location.latitude === null &&
+      profile.onboardingStatus === ProfessionalOnboardingStatus.APPROVED
+    ) {
+      throw domainBadRequest(
+        DOMAIN_ERROR_CODES.PROFESSIONAL_PROFILE_INCOMPLETE,
+        'Send latitude and longitude (map pin) with the new pincode',
+      );
+    }
+
     if (categoryIds !== undefined) {
       const maxCategories = await this.getMaxCategories();
       if (categoryIds.length > maxCategories) {
@@ -104,11 +127,7 @@ export class ProfessionalsService {
       }),
       ...(fields.tagline !== undefined && { tagline: fields.tagline }),
       ...(fields.bio !== undefined && { bio: fields.bio }),
-      ...(fields.city !== undefined && { city: fields.city }),
-      ...(fields.state !== undefined && { state: fields.state }),
-      ...(fields.pincode !== undefined && { pincode: fields.pincode }),
-      ...(fields.latitude !== undefined && { latitude: fields.latitude }),
-      ...(fields.longitude !== undefined && { longitude: fields.longitude }),
+      ...location,
       ...(fields.experienceYears !== undefined && {
         experienceYears: fields.experienceYears,
       }),
@@ -423,11 +442,29 @@ export class ProfessionalsService {
     }
   }
 
-  private validateProfileComplete(profile: { displayName: string }) {
+  private validateProfileComplete(profile: {
+    displayName: string;
+    city: { id: string } | null;
+    pincode: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  }) {
     if (!profile.displayName?.trim()) {
       throw domainBadRequest(
         DOMAIN_ERROR_CODES.PROFESSIONAL_PROFILE_INCOMPLETE,
         'Display name is required before submitting',
+      );
+    }
+    if (!profile.city || !profile.pincode) {
+      throw domainBadRequest(
+        DOMAIN_ERROR_CODES.PROFESSIONAL_PROFILE_INCOMPLETE,
+        'City and pincode are required before submitting',
+      );
+    }
+    if (profile.latitude === null || profile.longitude === null) {
+      throw domainBadRequest(
+        DOMAIN_ERROR_CODES.PROFESSIONAL_PROFILE_INCOMPLETE,
+        'Map location (latitude and longitude) is required before submitting',
       );
     }
   }
