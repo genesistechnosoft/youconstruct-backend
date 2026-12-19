@@ -60,34 +60,41 @@ const NEWEST_FIRST = [
 export class ReviewsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async productExists(productId: string) {
-    const product = await this.prisma.product.findFirst({
-      where: { id: productId, deletedAt: null },
+  /** Which of these products exist and are not deleted. */
+  async findExistingProductIds(productIds: string[]) {
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: productIds }, deletedAt: null },
       select: { id: true },
     });
-    return product !== null;
+    return products.map((product) => product.id);
   }
 
-  /** The customer's review row, including one that was deleted or removed. */
-  findByUserAndProduct(userId: string, productId: string) {
-    return this.prisma.productReview.findUnique({
-      where: { userId_productId: { userId, productId } },
-      select: { ...REVIEW_SELECT, deletedAt: true, removedAt: true },
+  /** The customer's review rows, including deleted and removed ones. */
+  findByUserAndProducts(userId: string, productIds: string[]) {
+    return this.prisma.productReview.findMany({
+      where: { userId, productId: { in: productIds } },
+      select: {
+        ...REVIEW_SELECT,
+        productId: true,
+        deletedAt: true,
+        removedAt: true,
+      },
     });
   }
 
-  /** Delivered lines of the product, with the units returned from each. */
-  findDeliveredItems(userId: string, productId: string) {
+  /** Delivered lines of these products, with the units returned from each. */
+  findDeliveredItems(userId: string, productIds: string[]) {
     return this.prisma.deliveryItem.findMany({
       where: {
         delivery: {
           status: DeliveryStatus.DELIVERED,
           subOrder: { order: { userId } },
         },
-        orderItem: { variant: { productId } },
+        orderItem: { variant: { productId: { in: productIds } } },
       },
       select: {
         quantity: true,
+        orderItem: { select: { variant: { select: { productId: true } } } },
         returnItems: {
           where: { returnRequest: { status: { not: ReturnStatus.REJECTED } } },
           select: { quantity: true },

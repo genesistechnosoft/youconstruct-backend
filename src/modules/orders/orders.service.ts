@@ -62,6 +62,7 @@ import {
 } from './order-status.util';
 import { CategoriesService } from '../categories/categories.service';
 import { MediaService } from '../media/media.service';
+import { ReviewsService } from '../reviews/reviews.service';
 import { OrdersRepository } from './orders.repository';
 import {
   ShippingQuoteService,
@@ -87,6 +88,7 @@ export class OrdersService {
     private readonly couponsService: CouponsService,
     private readonly categoriesService: CategoriesService,
     private readonly mediaService: MediaService,
+    private readonly reviewsService: ReviewsService,
   ) {}
 
   async checkout(userId: string, dto: CheckoutDto) {
@@ -618,10 +620,13 @@ export class OrdersService {
     const windowHours = await this.customerCancelWindowHours();
     return {
       message: 'Orders fetched successfully',
-      data: items.map((o) =>
-        this.attachCustomerCancel(
-          this.serializeOrder(o, 'customer'),
-          windowHours,
+      data: await this.attachItemReviews(
+        userId,
+        items.map((o) =>
+          this.attachCustomerCancel(
+            this.serializeOrder(o, 'customer'),
+            windowHours,
+          ),
         ),
       ),
       meta: paginationMeta(page, limit, total),
@@ -637,13 +642,13 @@ export class OrdersService {
       throw new NotFoundException('Order not found');
     }
     const windowHours = await this.customerCancelWindowHours();
-    return {
-      message: 'Order fetched successfully',
-      data: this.attachCustomerCancel(
+    const [data] = await this.attachItemReviews(userId, [
+      this.attachCustomerCancel(
         this.serializeOrder(order, 'customer'),
         windowHours,
       ),
-    };
+    ]);
+    return { message: 'Order fetched successfully', data };
   }
 
   async listVendorSubOrders(vendorId: string, query: ListSubOrdersQueryDto) {
@@ -1033,6 +1038,38 @@ export class OrdersService {
       'customerCancelWindowHours',
     );
     return hours > 0 ? hours : 24;
+  }
+
+  /** Adds productId and the customer's review state to every order item. */
+  private async attachItemReviews(
+    userId: string,
+    orders: Array<Record<string, unknown>>,
+  ) {
+    const items = orders.flatMap((order) =>
+      (order.subOrders as Array<Record<string, unknown>>).flatMap(
+        (subOrder) =>
+          subOrder.items as Array<
+            Record<string, unknown> & { variantId: string }
+          >,
+      ),
+    );
+    if (items.length === 0) {
+      return orders;
+    }
+
+    const productIdByVariant =
+      await this.ordersRepository.findProductIdsByVariant([
+        ...new Set(items.map((item) => item.variantId)),
+      ]);
+    const reviews = await this.reviewsService.getOrderItemReviews(userId, [
+      ...productIdByVariant.values(),
+    ]);
+    for (const item of items) {
+      const productId = productIdByVariant.get(item.variantId);
+      item.productId = productId ?? null;
+      item.review = productId ? (reviews.get(productId) ?? null) : null;
+    }
+    return orders;
   }
 
   private attachCustomerCancel(

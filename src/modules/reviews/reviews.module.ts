@@ -20,5 +20,6 @@ import { ReviewsService } from './reviews.service';
     AdminReviewsController,
   ],
   providers: [ReviewsService, ReviewsRepository],
+  exports: [ReviewsService],
 })
 export class ReviewsModule {}

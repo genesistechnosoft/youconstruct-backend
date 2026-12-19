@@ -23,6 +23,7 @@ import { ShippingQuoteService } from './shipping-quote.service';
 import { VendorDeliveriesController } from './vendor-deliveries.controller';
 import { VendorOrdersController } from './vendor-orders.controller';
 import { MediaModule } from '../media/media.module';
+import { ReviewsModule } from '../reviews/reviews.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { MediaModule } from '../media/media.module';
     StorageModule,
     CouponsModule,
     CategoriesModule,
+    ReviewsModule,
     BullModule.registerQueue({ name: PAYMENT_TIMEOUT_QUEUE }),
   ],
   controllers: [

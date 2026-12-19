@@ -335,6 +335,15 @@ export const ORDER_LIST_SELECT = {
 export class OrdersRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Product of each variant, including deleted variants of old orders. */
+  async findProductIdsByVariant(variantIds: string[]) {
+    const variants = await this.prisma.productVariant.findMany({
+      where: { id: { in: variantIds } },
+      select: { id: true, productId: true },
+    });
+    return new Map(variants.map((variant) => [variant.id, variant.productId]));
+  }
+
   /** City and state come back as plain names: orders store a text snapshot. */
   async findAddressForUser(userId: string, addressId: string) {
     const address = await this.prisma.address.findFirst({

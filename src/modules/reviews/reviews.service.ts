@@ -32,6 +32,18 @@ type ReviewBlockedReason =
   | 'RETURNED'
   | 'REMOVED_BY_ADMIN';
 
+type ReviewState = {
+  review: ReviewRecord | null;
+  blockedReason: ReviewBlockedReason | null;
+};
+
+/** Shown on each item of a customer's order. */
+export type OrderItemReview = {
+  canReview: boolean;
+  blockedReason: ReviewBlockedReason | 'PRODUCT_UNAVAILABLE' | null;
+  rating: number | null;
+};
+
 @Injectable()
 export class ReviewsService {
   constructor(
@@ -86,6 +98,42 @@ export class ReviewsService {
         blockedReason,
       },
     };
+  }
+
+  /**
+   * Review state per product for the customer's order pages. Same rules as
+   * creating a review, so an item marked canReview is always accepted.
+   */
+  async getOrderItemReviews(
+    userId: string,
+    productIds: string[],
+  ): Promise<Map<string, OrderItemReview>> {
+    const ids = [...new Set(productIds)];
+    if (ids.length === 0) {
+      return new Map();
+    }
+    const [states, existingIds] = await Promise.all([
+      this.getStates(userId, ids),
+      this.repo.findExistingProductIds(ids),
+    ]);
+    const existing = new Set(existingIds);
+
+    return new Map(
+      [...states].map(([productId, { review, blockedReason }]) => {
+        const isUnavailable =
+          blockedReason === null && !existing.has(productId);
+        return [
+          productId,
+          {
+            canReview: blockedReason === null && !isUnavailable,
+            blockedReason: isUnavailable
+              ? 'PRODUCT_UNAVAILABLE'
+              : blockedReason,
+            rating: review?.rating ?? null,
+          },
+        ];
+      }),
+    );
   }
 
   async create(userId: string, productId: string, dto: CreateReviewDto) {
@@ -199,7 +247,8 @@ export class ReviewsService {
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   private async assertProductExists(productId: string) {
-    if (!(await this.repo.productExists(productId))) {
+    const existing = await this.repo.findExistingProductIds([productId]);
+    if (existing.length === 0) {
       throw new NotFoundException('Product not found');
     }
   }
@@ -207,29 +256,64 @@ export class ReviewsService {
   private async getState(
     userId: string,
     productId: string,
-  ): Promise<{
-    review: ReviewRecord | null;
-    blockedReason: ReviewBlockedReason | null;
-  }> {
-    const existing = await this.repo.findByUserAndProduct(userId, productId);
-    if (existing && !existing.deletedAt) {
-      return { review: existing, blockedReason: 'ALREADY_REVIEWED' };
-    }
-    if (existing?.removedAt) {
-      return { review: null, blockedReason: 'REMOVED_BY_ADMIN' };
+  ): Promise<ReviewState> {
+    const states = await this.getStates(userId, [productId]);
+    return (
+      states.get(productId) ?? { review: null, blockedReason: 'NOT_DELIVERED' }
+    );
+  }
+
+  /** The one place that decides whether a customer can review a product. */
+  private async getStates(
+    userId: string,
+    productIds: string[],
+  ): Promise<Map<string, ReviewState>> {
+    const [reviews, delivered] = await Promise.all([
+      this.repo.findByUserAndProducts(userId, productIds),
+      this.repo.findDeliveredItems(userId, productIds),
+    ]);
+    const reviewByProduct = new Map(
+      reviews.map((review) => [review.productId, review]),
+    );
+    // Reviewable while the customer keeps at least one delivered unit.
+    const keepsSomeByProduct = new Map<string, boolean>();
+    for (const item of delivered) {
+      const { productId } = item.orderItem.variant;
+      const returned = item.returnItems.reduce(
+        (sum, line) => sum + line.quantity,
+        0,
+      );
+      keepsSomeByProduct.set(
+        productId,
+        keepsSomeByProduct.get(productId) === true || item.quantity > returned,
+      );
     }
 
-    const delivered = await this.repo.findDeliveredItems(userId, productId);
-    if (delivered.length === 0) {
-      return { review: null, blockedReason: 'NOT_DELIVERED' };
-    }
-    // Reviewable while the customer keeps at least one delivered unit.
-    const keepsSome = delivered.some(
-      (item) =>
-        item.quantity >
-        item.returnItems.reduce((sum, returned) => sum + returned.quantity, 0),
+    return new Map(
+      productIds.map((productId): [string, ReviewState] => {
+        const existing = reviewByProduct.get(productId);
+        if (existing && !existing.deletedAt) {
+          return [
+            productId,
+            { review: existing, blockedReason: 'ALREADY_REVIEWED' },
+          ];
+        }
+        if (existing?.removedAt) {
+          return [
+            productId,
+            { review: null, blockedReason: 'REMOVED_BY_ADMIN' },
+          ];
+        }
+        const keepsSome = keepsSomeByProduct.get(productId);
+        if (keepsSome === undefined) {
+          return [productId, { review: null, blockedReason: 'NOT_DELIVERED' }];
+        }
+        return [
+          productId,
+          { review: null, blockedReason: keepsSome ? null : 'RETURNED' },
+        ];
+      }),
     );
-    return { review: null, blockedReason: keepsSome ? null : 'RETURNED' };
   }
 
   private assertCanReview(reason: ReviewBlockedReason | null) {
