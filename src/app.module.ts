@@ -38,6 +38,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { QueueModule } from './queue/queue.module';
 import { QueueWorkersModule } from './queue/queue-workers.module';
 import { StorageModule } from './storage/storage.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
 import { WishlistModule } from './modules/wishlist/wishlist.module';
 import { BulkUploadModule } from './modules/bulk-upload/bulk-upload.module';
 import { HomeModule } from './modules/home/home.module';
@@ -104,6 +105,7 @@ import { CommerceOtpModule } from './common/otp/commerce-otp.module';
     PaymentsModule,
     PlatformSettingsModule,
     WishlistModule,
+    ReviewsModule,
     BulkUploadModule,
     HomeModule,
     HomepageSectionsModule,

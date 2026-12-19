@@ -519,6 +519,8 @@ model User {
   homepageBannersUpdated  HomepageBanner[]      @relation("HomepageBannerUpdater")
   homepageSectionItems    HomepageSectionItem[]
   bulkProductUploads      BulkProductUpload[]
+  productReviews          ProductReview[]       @relation("ProductReviewAuthor")
+  productReviewsRemoved   ProductReview[]       @relation("ProductReviewRemover")
 
   @@map("users")
 }
@@ -1381,6 +1383,10 @@ model Product {
   /// First time the product went live (first admin approval). Never moved by
   /// unpublish/re-approve or content review. Orders "latest products".
   publishedAt      DateTime?
+  /// Derived from live product_reviews; only ReviewsRepository writes these.
+  /// Average is null while there are no reviews.
+  ratingAverage    Decimal?      @db.Decimal(3, 2)
+  ratingCount      Int           @default(0)
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
   deletedAt        DateTime?
@@ -1399,6 +1405,7 @@ model Product {
   productSuggestions ProductSuggestion[]      @relation("ProductSuggestions")
   wishlistItems      WishlistItem[]
   reelTags           ReelProductTag[]
+  reviews            ProductReview[]
 
   @@index([status, deletedAt, createdAt])
   @@index([status, deletedAt, publishedAt])
@@ -1409,6 +1416,31 @@ model Product {
   @@index([searchVector], type: Gin)
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("products")
+}
+
+/// One review per customer per product, live as soon as it is written.
+model ProductReview {
+  id              String    @id @default(uuid())
+  productId       String
+  userId          String
+  /// 1 to 5 (also a CHECK constraint in the migration).
+  rating          Int       @db.SmallInt
+  text            String?   @db.VarChar(1000)
+  /// Set by an admin removal, together with deletedAt. Blocks reposting.
+  removedAt       DateTime?
+  removedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  product   Product @relation(fields: [productId], references: [id])
+  user      User    @relation("ProductReviewAuthor", fields: [userId], references: [id])
+  removedBy User?   @relation("ProductReviewRemover", fields: [removedByUserId], references: [id])
+
+  @@unique([userId, productId])
+  @@index([productId, deletedAt, createdAt])
+  @@index([deletedAt, createdAt])
+  @@map("product_reviews")
 }
 
 model ProductSpec {

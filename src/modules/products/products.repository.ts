@@ -58,6 +58,8 @@ const PUBLIC_PRODUCT_SELECT = {
   tags: true,
   metaTitle: true,
   metaDescription: true,
+  ratingAverage: true,
+  ratingCount: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -72,6 +74,8 @@ const PUBLIC_PRODUCT_LIST_SELECT = {
   shortDescription: true,
   status: true,
   tags: true,
+  ratingAverage: true,
+  ratingCount: true,
   publishedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -586,6 +590,14 @@ export class ProductsRepository {
     return this.prisma.product.findMany({
       where: this.publicProductWhere(visibleCategoryIds, { id: { in: ids } }),
       select: publicProductListSelect,
+    });
+  }
+
+  /** Rating summary of a publicly visible product; null when it is not public. */
+  findPublicRating(id: string, visibleCategoryIds: string[]) {
+    return this.prisma.product.findFirst({
+      where: this.publicProductWhere(visibleCategoryIds, { id }),
+      select: { ratingAverage: true, ratingCount: true },
     });
   }
 

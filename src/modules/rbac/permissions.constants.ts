@@ -19,6 +19,7 @@ export const PERMISSIONS = {
     LOCATIONS_MANAGE: 'locations:manage',
     VENDOR_ENQUIRIES_VIEW: 'vendor-enquiries:view',
     VENDOR_ENQUIRIES_MANAGE: 'vendor-enquiries:manage',
+    REVIEWS_MODERATE: 'reviews:moderate',
   },
   VENDOR: {
     PRODUCTS_VIEW: 'products:view',
@@ -224,6 +225,14 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     group: 'Vendor Enquiries',
     scope: PermissionScope.ADMIN,
     description: 'Remove spam or abusive customer enquiries',
+    isElevated: false,
+  },
+  {
+    key: PERMISSIONS.ADMIN.REVIEWS_MODERATE,
+    name: 'Moderate Product Reviews',
+    group: 'Reviews',
+    scope: PermissionScope.ADMIN,
+    description: 'View all product reviews and remove abusive ones',
     isElevated: false,
   },
 

@@ -61,6 +61,7 @@ import { CheckSkusDto } from './dto/check-skus.dto';
 import { ReplaceProductMediaDto } from './dto/replace-product-media.dto';
 import { ReplaceVariantsDto } from './dto/replace-variants.dto';
 import { normalizeProductTags } from './product-tags.util';
+import { toRatingSummary } from './rating.util';
 import { ProductsRepository } from './products.repository';
 import type { LivePriceWrite, ProductFactWrite } from './products.repository';
 import { CategoriesService } from '../categories/categories.service';
@@ -1582,6 +1583,18 @@ export class ProductsService {
     };
   }
 
+  /** Rating summary for the public reviews page; 404 when not public. */
+  async getPublicRating(id: string) {
+    const product = await this.productsRepository.findPublicRating(
+      id,
+      await this.categoriesService.getVisibleCategoryIds(),
+    );
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+    return toRatingSummary(product);
+  }
+
   async getProductDetail(id: string, query: ProductDetailQueryDto) {
     const customer = await this.locationsService.findPosition(query);
     const visibleCategoryIds =
@@ -3017,6 +3030,7 @@ export class ProductsService {
           : null,
         stockQuantity,
         primaryImage: primaryImages.get(product.id) ?? null,
+        ...toRatingSummary(product),
         publishedAt: product.publishedAt,
         createdAt: product.createdAt,
         updatedAt: product.updatedAt,
@@ -3381,6 +3395,8 @@ export class ProductsService {
   private async toPublicProductDetail<
     T extends {
       id: string;
+      ratingAverage: Prisma.Decimal | null;
+      ratingCount: number;
       variants: Array<{
         id: string;
         inventory: { quantity: number; allowBackorder: boolean } | null;
@@ -3399,6 +3415,7 @@ export class ProductsService {
         : undefined;
     return this.shapeFacts({
       ...withMedia,
+      ...toRatingSummary(product),
       ...(seller !== undefined ? { vendor: seller } : {}),
       variants: withMedia.variants.map(({ inventory, ...rest }) => {
         const quantity = inventory?.quantity ?? 0;
